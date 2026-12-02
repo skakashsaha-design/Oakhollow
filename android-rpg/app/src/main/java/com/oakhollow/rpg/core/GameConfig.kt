@@ -9,7 +9,7 @@ object GameConfig {
     const val VIRTUAL_WIDTH = 480
     const val VIRTUAL_HEIGHT = 270
 
-    // Target 30 FPS for steady battery & thermal behavior on 1 GB RAM phones.
+    // Default 30 FPS for steady battery & thermal behavior on 1 GB RAM phones (configurable 30/45/60).
     const val TARGET_FPS = 30
     const val FRAME_TIME_MS = 1000L / TARGET_FPS
     const val MAX_DELTA_SECONDS = 0.05f

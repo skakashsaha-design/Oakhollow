@@ -1,8 +1,10 @@
 package com.oakhollow.rpg
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.media.AudioManager as AndroidAudioManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
@@ -13,8 +15,8 @@ import com.oakhollow.rpg.ui.InventoryOverlayController
 
 /**
  * Entry Activity for Oakhollow RPG.
- * Hosts the SurfaceView game loop and the native XML inventory grid overlay inside a FrameLayout
- * (zero AppCompat/Compose/WebView overhead for 1 GB RAM Android 8.1 API 27 devices).
+ * Strictly locked to Landscape (sensorLandscape) and hosts the SurfaceView game loop
+ * plus the non-overlapping XML inventory grid overlay inside a FrameLayout.
  */
 class MainActivity : Activity() {
 
@@ -25,6 +27,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Enforce landscape orientation programmatically in addition to manifest declaration
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AndroidAudioManager.STREAM_MUSIC
 
@@ -58,12 +62,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        gameManager.onAppResume()
         gameView.resumeLoop()
     }
 
     override fun onPause() {
         gameView.pauseLoop()
-        gameManager.autoSaveOnPause()
+        gameManager.onAppPause()
         super.onPause()
     }
 
@@ -73,10 +78,23 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0 && gameManager.onHardwareKeyDown(keyCode)) {
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (gameManager.onHardwareKeyUp(keyCode)) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (gameManager.isInventoryOpen()) {
-            gameManager.closeInventoryOverlay(saveNow = true)
+        if (gameManager.handleBackPressed()) {
             return
         }
         super.onBackPressed()
@@ -85,13 +103,13 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            gameManager.clearHeldInputs()
             applyImmersiveMode()
         }
     }
 
     @Suppress("DEPRECATION")
     private fun applyImmersiveMode() {
-        // API 27 compatible immersive sticky flags
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE

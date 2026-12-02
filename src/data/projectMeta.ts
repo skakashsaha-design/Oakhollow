@@ -37,54 +37,54 @@ export const MEMORY_BUDGET_ROWS: MemoryBudgetRow[] = [
     optimizationNote: 'Zero per-frame allocations in update() or render(), preventing GC stutters on 1 GB RAM.',
   },
   {
-    subsystem: 'Offline 8-Bit Audio',
-    implementation: 'Single AudioTrack MODE_STREAM (8-bit, 8 kHz)',
-    ramEstimate: '~8 KB',
-    optimizationNote: 'Procedural 8-bit ByteArray SFX + single scratch buffer; zero MP3/OGG asset bloat inside APK.',
+    subsystem: 'Offline 8-Bit Audio & Music',
+    implementation: 'MODE_STREAM AudioTrack SFX + 1 KB Music Stream',
+    ramEstimate: '~9 KB',
+    optimizationNote: 'Procedural 8-bit PCM SFX + on-the-fly chiptune loop with independent Music/SFX volume and mute.',
   },
   {
     subsystem: 'Engine & UI Dependencies',
-    implementation: 'Pure android.app.Activity + SurfaceView',
+    implementation: 'Pure android.app.Activity + Landscape SurfaceView',
     ramEstimate: '0 KB third-party',
-    optimizationNote: 'No AppCompat, Compose, WebView, Room, Firebase, or Google Maps SDK overhead.',
+    optimizationNote: 'Locked sensorLandscape; no AppCompat, Compose, WebView, Room, Firebase, or Google Maps SDK overhead.',
   },
 ];
 
 export const MILESTONE_ITEMS: MilestoneItem[] = [
   {
-    requirement: 'Village & Surrounding Forest',
-    modulePath: 'world/WorldManager.kt',
-    details: 'Oakhollow Village safe hub (houses, fences, lanterns, well, signpost) connected to Whispering Woods (stream, bridge, healing shrine, chest).',
+    requirement: 'Landscape Mode & Zero Overlapping Screens',
+    modulePath: 'MainActivity.kt · ui/UIManager.kt · ui/TouchControls.kt',
+    details: 'Strictly locked sensorLandscape orientation, single active ScreenState modal routing, and non-overlapping touch buttons (including left-handed swap).',
   },
   {
-    requirement: 'Player Movement, Sprint & Camera',
-    modulePath: 'entities/Player.kt · core/GameManager.kt',
-    details: '8-way movement, stamina-draining run toggle, axis-separated sliding collision, smooth bounded camera.',
+    requirement: 'Key Mapper & Hardware Controls',
+    modulePath: 'systems/KeyMapper.kt · core/GameManager.kt',
+    details: '12 rebindable keyboard/gamepad actions with duplicate swap, D-Pad/controller aliases, and JSON persistence.',
   },
   {
-    requirement: 'NPC & Quest System',
-    modulePath: 'entities/NPC.kt · systems/QuestManager.kt',
-    details: 'Guard Alden patrols the north gate by day, stands lantern watch at night, and offers "Trouble in the Forest" (5 slimes -> 100 XP, 50G, Leather Armor).',
+    requirement: 'Graphics Settings & Frame Pacing',
+    modulePath: 'core/GameView.kt · systems/SaveManager.kt',
+    details: 'Configurable 30/45/60 FPS target, Crisp/Soft pixel filtering, Day/Night tint toggle, and Damage Popup toggle.',
   },
   {
-    requirement: 'Real-Time Combat & Enemy AI',
-    modulePath: 'entities/Enemy.kt · systems/CombatSystem.kt',
-    details: 'Pooled Forest Slimes & Timber Wolves with Idle/Patrol/Chase/Windup/Attack/Return/Dead FSM, obstacle wall-slide steering, pairwise separation, and nocturnal aggression.',
-  },
-  {
-    requirement: 'Shader-Free Day/Night Cycle',
-    modulePath: 'systems/TimeManager.kt',
-    details: 'Computes globalBrightness (0.36..1.0) and a flat ARGB tint overlay across Dawn, Day, Dusk, and Night with zero GPU shader cost.',
-  },
-  {
-    requirement: 'Inventory Grid XML & Save Integration',
-    modulePath: 'systems/InventoryManager.kt · res/layout/layout_inventory_grid.xml',
-    details: '16-slot (4x4) native GridLayout + equipment panel bound via InventoryOverlayController and serialized via SaveManager JSON.',
-  },
-  {
-    requirement: '8-Bit Procedural AudioTrack SFX',
+    requirement: '8-Bit Procedural Music & SFX',
     modulePath: 'systems/AudioManager.kt',
-    details: 'Synthesizes unsigned 8-bit PCM sound effects (< 8 KB RAM) through a single reusable MODE_STREAM AudioTrack.',
+    details: 'Synthesizes unsigned 8-bit PCM SFX + ambient chiptune background loop (< 9 KB RAM) with separate Music/SFX sliders.',
+  },
+  {
+    requirement: 'Village, Woods, NPC & Quests',
+    modulePath: 'world/WorldManager.kt · entities/NPC.kt · systems/QuestManager.kt',
+    details: 'Oakhollow Village hub connected to Whispering Woods with Guard Alden patrolling and offering "Trouble in the Forest".',
+  },
+  {
+    requirement: 'Real-Time Combat, AI & Day/Night',
+    modulePath: 'entities/Enemy.kt · systems/CombatSystem.kt · systems/TimeManager.kt',
+    details: 'Pooled Slimes & Wolves with obstacle-sliding FSM, pairwise separation, and shader-free globalBrightness cycle.',
+  },
+  {
+    requirement: 'Landscape Inventory Grid XML & Saves',
+    modulePath: 'systems/InventoryManager.kt · res/layout/layout_inventory_grid.xml',
+    details: 'Compact scroll-safe 4x4 GridLayout + gear panel synced with atomic SaveManager JSON persistence.',
   },
   {
     requirement: 'Signed APK Build Workflow',

@@ -132,7 +132,8 @@ class CombatSystem {
         }
     }
 
-    fun renderFloatingTexts(canvas: Canvas, camX: Float, camY: Float) {
+    fun renderFloatingTexts(canvas: Canvas, camX: Float, camY: Float, enabled: Boolean = true) {
+        if (!enabled) return
         for (ft in floatingTexts) {
             if (!ft.active) continue
             textPaint.color = ft.color

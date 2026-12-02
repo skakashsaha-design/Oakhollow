@@ -9,11 +9,16 @@ import org.json.JSONObject
 import java.io.File
 
 data class GameSettings(
-    var musicVolume: Float = 0.55f,
+    var musicVolume: Float = 0.50f,
     var sfxVolume: Float = 0.75f,
     var muted: Boolean = false,
     var controlScale: Float = 1.0f,
-    var controlOpacity: Float = 0.72f
+    var controlOpacity: Float = 0.72f,
+    var leftHandedLayout: Boolean = false,
+    var targetFps: Int = 30,
+    var pixelCrisp: Boolean = true,
+    var dayNightTintEnabled: Boolean = true,
+    var showDamageNumbers: Boolean = true
 )
 
 /**
@@ -27,7 +32,7 @@ class SaveManager(private val context: Context) {
 
     fun hasSaveFile(): Boolean = saveFile().exists() && saveFile().length() > 10L
 
-    fun saveSettings(settings: GameSettings) {
+    fun saveSettings(settings: GameSettings, keyMapper: KeyMapper? = null) {
         try {
             val json = JSONObject().apply {
                 put("musicVolume", settings.musicVolume.toDouble())
@@ -35,24 +40,38 @@ class SaveManager(private val context: Context) {
                 put("muted", settings.muted)
                 put("controlScale", settings.controlScale.toDouble())
                 put("controlOpacity", settings.controlOpacity.toDouble())
+                put("leftHandedLayout", settings.leftHandedLayout)
+                put("targetFps", settings.targetFps)
+                put("pixelCrisp", settings.pixelCrisp)
+                put("dayNightTintEnabled", settings.dayNightTintEnabled)
+                put("showDamageNumbers", settings.showDamageNumbers)
             }
+            keyMapper?.writeToJson(json)
             writeAtomic(settingsFile(), json.toString())
         } catch (_: Exception) {
             // Keep game stable if storage is temporarily full
         }
     }
 
-    fun loadSettings(): GameSettings {
+    fun loadSettings(keyMapper: KeyMapper? = null): GameSettings {
         val f = settingsFile()
         if (!f.exists()) return GameSettings()
         return try {
             val json = JSONObject(f.readText())
+            keyMapper?.readFromJson(json)
+            val fps = json.optInt("targetFps", 30)
+            val validFps = if (fps == 45 || fps == 60) fps else 30
             GameSettings(
-                musicVolume = json.optDouble("musicVolume", 0.55).toFloat().coerceIn(0f, 1f),
+                musicVolume = json.optDouble("musicVolume", 0.50).toFloat().coerceIn(0f, 1f),
                 sfxVolume = json.optDouble("sfxVolume", 0.75).toFloat().coerceIn(0f, 1f),
                 muted = json.optBoolean("muted", false),
-                controlScale = json.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.35f),
-                controlOpacity = json.optDouble("controlOpacity", 0.72).toFloat().coerceIn(0.35f, 1.0f)
+                controlScale = json.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.20f),
+                controlOpacity = json.optDouble("controlOpacity", 0.72).toFloat().coerceIn(0.35f, 1.0f),
+                leftHandedLayout = json.optBoolean("leftHandedLayout", false),
+                targetFps = validFps,
+                pixelCrisp = json.optBoolean("pixelCrisp", true),
+                dayNightTintEnabled = json.optBoolean("dayNightTintEnabled", true),
+                showDamageNumbers = json.optBoolean("showDamageNumbers", true)
             )
         } catch (_: Exception) {
             GameSettings()

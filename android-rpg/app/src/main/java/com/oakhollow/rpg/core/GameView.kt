@@ -10,9 +10,8 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 
 /**
- * Lightweight SurfaceView hosting a fixed-pace ~30 FPS loop.
- * Renders into a tiny 480x270 virtual Bitmap buffer first, then blits scaled to screen
- * with filterBitmap=false for razor-sharp pixel art and minimal GPU/CPU fill-rate.
+ * Lightweight Landscape SurfaceView hosting a configurable 30/45/60 FPS loop.
+ * Renders into a 480x270 (16:9 landscape) RGB_565 Bitmap buffer first, then blits scaled to screen.
  */
 class GameView(
     context: Context,
@@ -79,6 +78,9 @@ class GameView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
+        // Enforce landscape touch mapping; ignore transient pre-rotation portrait surfaces
+        if (w < h) return true
+
         val vx = (event.x / w) * GameConfig.VIRTUAL_WIDTH
         val vy = (event.y / h) * GameConfig.VIRTUAL_HEIGHT
         gameManager.onTouchEvent(event, vx, vy, w.toFloat(), h.toFloat())
@@ -93,6 +95,12 @@ class GameView(
             val rawDt = (frameStartNs - lastTimeNs) / 1_000_000_000f
             lastTimeNs = frameStartNs
             val dt = rawDt.coerceIn(0.001f, GameConfig.MAX_DELTA_SECONDS)
+
+            // Sync graphics settings dynamically with zero allocation
+            val filterBitmap = !gameManager.isPixelCrispEnabled()
+            if (blitPaint.isFilterBitmap != filterBitmap) {
+                blitPaint.isFilterBitmap = filterBitmap
+            }
 
             gameManager.update(dt)
 
@@ -111,8 +119,10 @@ class GameView(
                 }
             }
 
+            val targetFps = gameManager.getTargetFps().coerceIn(30, 60)
+            val targetFrameMs = 1000L / targetFps
             val elapsedMs = (System.nanoTime() - frameStartNs) / 1_000_000L
-            val sleepMs = GameConfig.FRAME_TIME_MS - elapsedMs
+            val sleepMs = targetFrameMs - elapsedMs
             if (sleepMs > 1L) {
                 try {
                     Thread.sleep(sleepMs)

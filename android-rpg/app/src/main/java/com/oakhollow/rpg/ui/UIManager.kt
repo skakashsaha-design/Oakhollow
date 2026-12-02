@@ -8,10 +8,11 @@ import com.oakhollow.rpg.core.GameConfig
 import com.oakhollow.rpg.entities.Player
 import com.oakhollow.rpg.graphics.SpriteAtlas
 import com.oakhollow.rpg.systems.DialogueSystem
-import com.oakhollow.rpg.systems.EquipSlot
 import com.oakhollow.rpg.systems.GameSettings
 import com.oakhollow.rpg.systems.InventoryManager
 import com.oakhollow.rpg.systems.ItemManager
+import com.oakhollow.rpg.systems.KeyMapper
+import com.oakhollow.rpg.systems.MappedAction
 import com.oakhollow.rpg.systems.QuestManager
 import com.oakhollow.rpg.systems.QuestStatus
 
@@ -26,13 +27,20 @@ enum class ScreenState {
     GAME_OVER
 }
 
+enum class SettingsTab(val label: String) {
+    AUDIO("Audio"),
+    GRAPHICS("Graphics"),
+    CONTROLS("Controls"),
+    KEY_MAPPER("Key Mapper")
+}
+
 /**
- * Lightweight Canvas-drawn RPG HUD & modal system.
+ * Lightweight Canvas-drawn RPG HUD & non-overlapping landscape modal system.
  * Uses pre-allocated Paint/Rect objects so 1 GB RAM devices experience zero UI GC spikes.
  */
 class UIManager {
 
-    private val panelBg = Paint().apply { color = Color.argb(232, 18, 22, 24) }
+    private val panelBg = Paint().apply { color = Color.argb(236, 16, 20, 22) }
     private val panelBorder = Paint().apply {
         color = Color.rgb(138, 122, 86)
         style = Paint.Style.STROKE
@@ -49,8 +57,8 @@ class UIManager {
     private val stamFill = Paint().apply { color = Color.rgb(66, 152, 88) }
     private val xpFill = Paint().apply { color = Color.rgb(198, 164, 64) }
 
-    private val btnFill = Paint().apply { color = Color.rgb(46, 56, 54) }
-    private val btnAccent = Paint().apply { color = Color.rgb(88, 118, 72) }
+    private val btnFill = Paint().apply { color = Color.rgb(42, 50, 54) }
+    private val btnAccent = Paint().apply { color = Color.rgb(74, 114, 68) }
 
     private val textPaint = Paint().apply {
         color = Color.rgb(236, 232, 220)
@@ -72,6 +80,7 @@ class UIManager {
     private val bitmapPaint = Paint().apply { isFilterBitmap = false }
 
     var selectedInventoryIndex: Int = 0
+    var activeSettingsTab: SettingsTab = SettingsTab.AUDIO
 
     fun renderHud(
         canvas: Canvas,
@@ -83,7 +92,7 @@ class UIManager {
         toastMessage: String?,
         dialogue: DialogueSystem
     ) {
-        // Top-left status cluster
+        // Top-left status cluster (6..156, 6..50)
         canvas.drawRect(6f, 6f, 156f, 50f, panelBg)
         canvas.drawRect(6f, 6f, 156f, 50f, panelBorder)
 
@@ -93,25 +102,19 @@ class UIManager {
         canvas.drawText("${player.gold}G", 150f, 16f, subTextPaint)
         subTextPaint.textAlign = Paint.Align.LEFT
 
-        // HP bar
         drawBar(canvas, 12f, 20f, 92f, 6f, player.hp.toFloat() / player.maxHp.coerceAtLeast(1), hpFill)
         subTextPaint.draw(canvas, "${player.hp}/${player.maxHp}", 108f, 26f)
-
-        // Stamina bar
         drawBar(canvas, 12f, 29f, 92f, 5f, player.stamina / player.maxStamina.coerceAtLeast(1f), stamFill)
-
-        // XP bar
         drawBar(canvas, 12f, 37f, 92f, 4f, player.xp.toFloat() / player.xpToNextLevel.coerceAtLeast(1), xpFill)
 
         val weaponName = inventory.equippedWeaponId?.let { ItemManager.get(it)?.name } ?: "Unarmed"
         subTextPaint.draw(canvas, "Wpn: $weaponName", 12f, 47f)
 
-        // Area + Day/Night header
+        // Top-center area + quest tracker (164..330, 6..41)
         canvas.drawRect(164f, 6f, 330f, 24f, panelBg)
         canvas.drawRect(164f, 6f, 330f, 24f, panelBorder)
         subTextPaint.draw(canvas, "$areaName · $timeText", 170f, 18f)
 
-        // Active quest tracker
         val q = quests.getPrimaryTrackedQuest()
         if (q != null) {
             val statusTxt = when (q.status) {
@@ -124,7 +127,7 @@ class UIManager {
             subTextPaint.draw(canvas, statusTxt, 170f, 36f)
         }
 
-        // Toast banner
+        // Toast banner cleanly below top HUD boxes (y=54..70)
         if (!toastMessage.isNullOrEmpty()) {
             canvas.drawRect(140f, 54f, 340f, 70f, panelBg)
             canvas.drawRect(140f, 54f, 340f, 70f, panelBorder)
@@ -133,7 +136,7 @@ class UIManager {
             textPaint.textAlign = Paint.Align.LEFT
         }
 
-        // Dialogue box
+        // Dialogue box (touch controls hidden when dialogue is open -> zero overlap)
         if (dialogue.isOpen) {
             canvas.drawRect(36f, 182f, 444f, 258f, panelBg)
             canvas.drawRect(36f, 182f, 444f, 258f, panelBorder)
@@ -149,23 +152,23 @@ class UIManager {
     }
 
     fun renderTitleScreen(canvas: Canvas, hasSave: Boolean) {
-        canvas.drawColor(Color.argb(175, 10, 14, 16))
-        canvas.drawRect(110f, 34f, 370f, 236f, panelBg)
-        canvas.drawRect(110f, 34f, 370f, 236f, panelBorder)
+        canvas.drawColor(Color.argb(180, 10, 14, 16))
+        canvas.drawRect(110f, 30f, 370f, 240f, panelBg)
+        canvas.drawRect(110f, 30f, 370f, 240f, panelBorder)
 
-        canvas.drawText("OAKHOLLOW", 240f, 72f, titlePaint)
+        canvas.drawText("OAKHOLLOW", 240f, 68f, titlePaint)
         subTextPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("Offline Open-World Pixel RPG · Milestone 1", 240f, 88f, subTextPaint)
+        canvas.drawText("Offline Landscape Pixel RPG · Milestone 1", 240f, 84f, subTextPaint)
         subTextPaint.textAlign = Paint.Align.LEFT
 
         if (hasSave) {
-            drawButton(canvas, 165f, 108f, 150f, 26f, "Continue Adventure", true)
+            drawButton(canvas, 165f, 104f, 150f, 26f, "Continue Adventure", true)
         }
-        drawButton(canvas, 165f, 142f, 150f, 26f, "New Game", !hasSave)
-        drawButton(canvas, 165f, 176f, 150f, 26f, "Settings", false)
+        drawButton(canvas, 165f, 138f, 150f, 26f, "New Game", !hasSave)
+        drawButton(canvas, 165f, 172f, 150f, 26f, "Settings & Key Mapper", false)
 
         subTextPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("Optimized for Android 8.1+ & 1 GB RAM", 240f, 222f, subTextPaint)
+        canvas.drawText("Android 8.1+ (API 27) · 1 GB RAM Optimized", 240f, 222f, subTextPaint)
         subTextPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -175,13 +178,13 @@ class UIManager {
         player: Player,
         inventory: InventoryManager
     ) {
+        canvas.drawColor(Color.argb(165, 8, 10, 12))
         canvas.drawRect(44f, 20f, 436f, 250f, panelBg)
         canvas.drawRect(44f, 20f, 436f, 250f, panelBorder)
 
         textPaint.draw(canvas, "INVENTORY & EQUIPMENT", 56f, 36f)
         drawButton(canvas, 380f, 26f, 46f, 16f, "Close", false)
 
-        // Left: 4x4 item grid
         val startX = 56f
         val startY = 46f
         val cellSize = 32f
@@ -210,7 +213,6 @@ class UIManager {
             }
         }
 
-        // Right: Character Stats & Equipped Gear
         val rx = 216f
         textPaint.draw(canvas, "${player.name}  Lv.${player.level}", rx, 54f)
         subTextPaint.draw(canvas, "HP: ${player.hp}/${player.maxHp}   Gold: ${player.gold}G", rx, 66f)
@@ -224,7 +226,6 @@ class UIManager {
         drawButton(canvas, rx, 114f, 88f, 16f, "Unequip Wpn", false)
         drawButton(canvas, rx + 96f, 114f, 88f, 16f, "Unequip Arm", false)
 
-        // Selected item details
         canvas.drawRect(rx, 138f, 424f, 206f, slotBg)
         if (selectedInventoryIndex in inventory.slots.indices) {
             val slot = inventory.slots[selectedInventoryIndex]
@@ -243,6 +244,7 @@ class UIManager {
     }
 
     fun renderQuestsModal(canvas: Canvas, quests: QuestManager) {
+        canvas.drawColor(Color.argb(165, 8, 10, 12))
         canvas.drawRect(74f, 34f, 406f, 236f, panelBg)
         canvas.drawRect(74f, 34f, 406f, 236f, panelBorder)
         textPaint.draw(canvas, "QUEST LOG", 88f, 52f)
@@ -267,6 +269,7 @@ class UIManager {
     }
 
     fun renderPauseModal(canvas: Canvas) {
+        canvas.drawColor(Color.argb(165, 8, 10, 12))
         canvas.drawRect(140f, 36f, 340f, 234f, panelBg)
         canvas.drawRect(140f, 36f, 340f, 234f, panelBorder)
         textPaint.textAlign = Paint.Align.CENTER
@@ -276,36 +279,100 @@ class UIManager {
         drawButton(canvas, 170f, 68f, 140f, 24f, "Resume", true)
         drawButton(canvas, 170f, 98f, 140f, 24f, "Save Game", false)
         drawButton(canvas, 170f, 128f, 140f, 24f, "Load Saved Game", false)
-        drawButton(canvas, 170f, 158f, 140f, 24f, "Settings", false)
+        drawButton(canvas, 170f, 158f, 140f, 24f, "Settings & Key Mapper", false)
         drawButton(canvas, 170f, 188f, 140f, 24f, "Quit to Title", false)
     }
 
-    fun renderSettingsModal(canvas: Canvas, settings: GameSettings) {
-        canvas.drawRect(100f, 30f, 380f, 240f, panelBg)
-        canvas.drawRect(100f, 30f, 380f, 240f, panelBorder)
-        textPaint.draw(canvas, "SETTINGS", 116f, 48f)
-        drawButton(canvas, 318f, 36f, 48f, 16f, "Back", true)
+    /**
+     * Non-overlapping 4-tab Settings & Key Mapper screen inside 44..436, 18..252.
+     */
+    fun renderSettingsModal(canvas: Canvas, settings: GameSettings, keyMapper: KeyMapper) {
+        canvas.drawColor(Color.argb(175, 8, 10, 12))
+        canvas.drawRect(44f, 18f, 436f, 252f, panelBg)
+        canvas.drawRect(44f, 18f, 436f, 252f, panelBorder)
 
-        // Control Scale
-        subTextPaint.draw(canvas, "Button Size: ${(settings.controlScale * 100).toInt()}%", 116f, 76f)
-        drawButton(canvas, 286f, 64f, 34f, 18f, "-", false)
-        drawButton(canvas, 326f, 64f, 34f, 18f, "+", false)
+        textPaint.draw(canvas, "SETTINGS", 58f, 36f)
+        drawButton(canvas, 376f, 24f, 48f, 18f, "Back", true)
 
-        // Control Opacity
-        subTextPaint.draw(canvas, "Control Opacity: ${(settings.controlOpacity * 100).toInt()}%", 116f, 108f)
-        drawButton(canvas, 286f, 96f, 34f, 18f, "-", false)
-        drawButton(canvas, 326f, 96f, 34f, 18f, "+", false)
+        // 4 clean non-overlapping tabs (y = 48..66)
+        val tabWidth = 86f
+        val tabGap = 6f
+        val tabs = SettingsTab.values()
+        for (i in tabs.indices) {
+            val tx = 56f + i * (tabWidth + tabGap)
+            drawButton(canvas, tx, 48f, tabWidth, 18f, tabs[i].label, activeSettingsTab == tabs[i])
+        }
 
-        // SFX Volume
-        subTextPaint.draw(canvas, "SFX Volume: ${(settings.sfxVolume * 100).toInt()}%", 116f, 140f)
-        drawButton(canvas, 286f, 128f, 34f, 18f, "-", false)
-        drawButton(canvas, 326f, 128f, 34f, 18f, "+", false)
+        when (activeSettingsTab) {
+            SettingsTab.AUDIO -> {
+                subTextPaint.draw(canvas, "Music Volume: ${(settings.musicVolume * 100).toInt()}%", 58f, 95f)
+                drawButton(canvas, 310f, 82f, 46f, 20f, "-", false)
+                drawButton(canvas, 364f, 82f, 46f, 20f, "+", false)
 
-        // Mute Toggle
-        subTextPaint.draw(canvas, "Audio Output: ${if (settings.muted) "Muted" else "Active"}", 116f, 172f)
-        drawButton(canvas, 286f, 160f, 74f, 18f, if (settings.muted) "Unmute" else "Mute", !settings.muted)
+                subTextPaint.draw(canvas, "Sound FX Volume: ${(settings.sfxVolume * 100).toInt()}%", 58f, 127f)
+                drawButton(canvas, 310f, 114f, 46f, 20f, "-", false)
+                drawButton(canvas, 364f, 114f, 46f, 20f, "+", false)
 
-        subTextPaint.draw(canvas, "Target: 30 FPS · Low-RAM Pixel Renderer", 116f, 218f)
+                subTextPaint.draw(canvas, "Master Audio: ${if (settings.muted) "Muted" else "Active"}", 58f, 159f)
+                drawButton(canvas, 310f, 146f, 100f, 20f, if (settings.muted) "Unmute All" else "Mute All", !settings.muted)
+
+                subTextPaint.draw(canvas, "8-bit procedural AudioTrack · < 8 KB RAM", 58f, 232f)
+            }
+
+            SettingsTab.GRAPHICS -> {
+                subTextPaint.draw(canvas, "Target Frame Rate: ${settings.targetFps} FPS", 58f, 95f)
+                drawButton(canvas, 310f, 82f, 100f, 20f, "Cycle 30/45/60", true)
+
+                subTextPaint.draw(canvas, "Pixel Scaling: ${if (settings.pixelCrisp) "Crisp Nearest" else "Soft Smooth"}", 58f, 127f)
+                drawButton(canvas, 310f, 114f, 100f, 20f, if (settings.pixelCrisp) "Crisp" else "Soft", settings.pixelCrisp)
+
+                subTextPaint.draw(canvas, "Day / Night Tint: ${if (settings.dayNightTintEnabled) "On" else "Off"}", 58f, 159f)
+                drawButton(canvas, 310f, 146f, 100f, 20f, if (settings.dayNightTintEnabled) "Enabled" else "Off", settings.dayNightTintEnabled)
+
+                subTextPaint.draw(canvas, "Damage Popups: ${if (settings.showDamageNumbers) "On" else "Off"}", 58f, 191f)
+                drawButton(canvas, 310f, 178f, 100f, 20f, if (settings.showDamageNumbers) "Enabled" else "Off", settings.showDamageNumbers)
+
+                subTextPaint.draw(canvas, "Landscape 480x270 RGB_565 · Zero Heavy Shaders", 58f, 232f)
+            }
+
+            SettingsTab.CONTROLS -> {
+                subTextPaint.draw(canvas, "Touch Button Size: ${(settings.controlScale * 100).toInt()}%", 58f, 95f)
+                drawButton(canvas, 310f, 82f, 46f, 20f, "-", false)
+                drawButton(canvas, 364f, 82f, 46f, 20f, "+", false)
+
+                subTextPaint.draw(canvas, "Touch Opacity: ${(settings.controlOpacity * 100).toInt()}%", 58f, 127f)
+                drawButton(canvas, 310f, 114f, 46f, 20f, "-", false)
+                drawButton(canvas, 364f, 114f, 46f, 20f, "+", false)
+
+                subTextPaint.draw(canvas, "Thumb Layout: ${if (settings.leftHandedLayout) "Left-Handed" else "Right-Handed"}", 58f, 159f)
+                drawButton(canvas, 310f, 146f, 100f, 20f, "Swap Hands", settings.leftHandedLayout)
+
+                subTextPaint.draw(canvas, "Landscape touch buttons spaced for zero overlap", 58f, 232f)
+            }
+
+            SettingsTab.KEY_MAPPER -> {
+                val actions = MappedAction.values()
+                for (i in actions.indices) {
+                    val action = actions[i]
+                    val col = i / 6
+                    val row = i % 6
+                    val rx = 56f + col * 188f
+                    val ry = 76f + row * 22f
+                    val isBinding = keyMapper.awaitingRebind == action
+
+                    subTextPaint.draw(canvas, action.label, rx, ry + 13f)
+                    drawButton(canvas, rx + 96f, ry + 1f, 82f, 18f, keyMapper.getKeyLabel(action), isBinding)
+                }
+
+                drawButton(canvas, 56f, 218f, 96f, 20f, "Reset Defaults", false)
+                val hint = if (keyMapper.awaitingRebind != null) {
+                    "Press any key for ${keyMapper.awaitingRebind!!.label} (Back cancels)"
+                } else {
+                    "Tap any key slot, then press a keyboard/gamepad key"
+                }
+                subTextPaint.draw(canvas, hint, 162f, 231f)
+            }
+        }
     }
 
     fun renderGameOverModal(canvas: Canvas) {
@@ -321,7 +388,6 @@ class UIManager {
         drawButton(canvas, 170f, 146f, 140f, 26f, "Respawn in Village", true)
     }
 
-    // --- Touch Hit Helpers for Modals ---
     fun inRect(vx: Float, vy: Float, x: Float, y: Float, w: Float, h: Float): Boolean {
         return vx in x..(x + w) && vy in y..(y + h)
     }
@@ -338,7 +404,7 @@ class UIManager {
         canvas.drawRect(x, y, x + w, y + h, if (accent) btnAccent else btnFill)
         canvas.drawRect(x, y, x + w, y + h, panelBorder)
         textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(label, x + w * 0.5f, y + h * 0.65f, textPaint)
+        canvas.drawText(label, x + w * 0.5f, y + h * 0.66f, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
     }
 

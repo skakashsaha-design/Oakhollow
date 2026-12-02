@@ -58,9 +58,9 @@ class InventoryOverlayController(
 
     private fun buildPreAllocatedGrid(context: Context) {
         val density = context.resources.displayMetrics.density
-        val cellPx = (48 * density).toInt()
-        val marginPx = (3 * density).toInt()
-        val iconPx = (30 * density).toInt()
+        val cellPx = (40 * density).toInt()
+        val marginPx = (2 * density).toInt()
+        val iconPx = (26 * density).toInt()
 
         for (i in 0 until GameConfig.MAX_INVENTORY_SLOTS) {
             val frame = FrameLayout(context).apply {

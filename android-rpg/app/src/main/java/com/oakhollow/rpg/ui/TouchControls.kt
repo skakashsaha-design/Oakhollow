@@ -21,8 +21,9 @@ enum class HudAction {
 }
 
 /**
- * Multi-touch virtual joystick + large thumb action buttons in 480x270 virtual space.
- * Supports customizable control scale and opacity for small phone screens.
+ * Multi-touch virtual joystick + large thumb action buttons in 480x270 landscape virtual space.
+ * Spacing guarantees zero button overlap across the entire [0.75..1.20] scale range
+ * and supports right-handed or left-handed mirrored layouts.
  */
 class TouchControls {
 
@@ -33,13 +34,13 @@ class TouchControls {
     var runToggled: Boolean = false
 
     private var joystickPointerId: Int = -1
-    private var joyBaseX: Float = 64f
+    private var joyBaseX: Float = 62f
     private var joyBaseY: Float = 204f
-    private var joyKnobX: Float = 64f
+    private var joyKnobX: Float = 62f
     private var joyKnobY: Float = 204f
 
-    private var baseJoyRadius = 34f
-    private var baseBtnRadius = 21f
+    private var baseJoyRadius = 32f
+    private var baseBtnRadius = 19f
 
     private val circlePaint = Paint().apply { isAntiAlias = true }
     private val strokePaint = Paint().apply {
@@ -53,12 +54,18 @@ class TouchControls {
         isAntiAlias = false
     }
 
-    fun resetStick() {
+    fun resetStick(leftHanded: Boolean = false) {
         joystickPointerId = -1
+        joyBaseX = if (leftHanded) 418f else 62f
+        joyBaseY = 204f
         joyKnobX = joyBaseX
         joyKnobY = joyBaseY
         moveX = 0f
         moveY = 0f
+    }
+
+    private fun mirrorX(x: Float, leftHanded: Boolean): Float {
+        return if (leftHanded) GameConfig.VIRTUAL_WIDTH - x else x
     }
 
     fun handleTouch(
@@ -76,32 +83,39 @@ class TouchControls {
         val vx = event.getX(actionIndex) * scaleX
         val vy = event.getY(actionIndex) * scaleY
 
-        val s = settings.controlScale
+        val s = settings.controlScale.coerceIn(0.75f, 1.20f)
         val joyR = baseJoyRadius * s
         val btnR = baseBtnRadius * s
+        val lh = settings.leftHandedLayout
+
+        val atkX = mirrorX(436f, lh)
+        val actX = mirrorX(374f, lh)
+        val runX = mirrorX(440f, lh)
+        val potX = mirrorX(380f, lh)
 
         when (actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                // Top-right utility buttons
+                // Top-right utility buttons (always pinned top-right clear of status bar)
                 if (hitRect(vx, vy, 338f, 6f, 30f, 18f)) return HudAction.INVENTORY
                 if (hitRect(vx, vy, 372f, 6f, 30f, 18f)) return HudAction.QUESTS
                 if (hitRect(vx, vy, 406f, 6f, 30f, 18f)) return HudAction.MAP
                 if (hitRect(vx, vy, 440f, 6f, 32f, 18f)) return HudAction.PAUSE
 
-                // Right-side thumb combat/interact cluster
-                if (hitCircle(vx, vy, 434f, 214f, btnR * 1.15f)) return HudAction.ATTACK
-                if (hitCircle(vx, vy, 384f, 226f, btnR)) return HudAction.INTERACT
-                if (hitCircle(vx, vy, 434f, 162f, btnR * 0.9f)) {
+                // Thumb combat/interact cluster (mathematically non-overlapping)
+                if (hitCircle(vx, vy, atkX, 222f, btnR * 1.12f)) return HudAction.ATTACK
+                if (hitCircle(vx, vy, actX, 226f, btnR * 0.96f)) return HudAction.INTERACT
+                if (hitCircle(vx, vy, runX, 160f, btnR * 0.84f)) {
                     runToggled = !runToggled
                     return HudAction.TOGGLE_RUN
                 }
-                if (hitCircle(vx, vy, 384f, 176f, btnR * 0.9f)) return HudAction.QUICK_POTION
+                if (hitCircle(vx, vy, potX, 166f, btnR * 0.84f)) return HudAction.QUICK_POTION
 
-                // Left half activates virtual joystick
-                if (vx < GameConfig.VIRTUAL_WIDTH * 0.48f && joystickPointerId == -1) {
+                // Movement side activates virtual joystick
+                val inJoyZone = if (lh) vx > GameConfig.VIRTUAL_WIDTH * 0.52f else vx < GameConfig.VIRTUAL_WIDTH * 0.48f
+                if (inJoyZone && vy > 62f && joystickPointerId == -1) {
                     joystickPointerId = pointerId
-                    joyBaseX = vx.coerceIn(38f, 128f)
-                    joyBaseY = vy.coerceIn(140f, 232f)
+                    joyBaseX = if (lh) vx.coerceIn(344f, 434f) else vx.coerceIn(46f, 136f)
+                    joyBaseY = vy.coerceIn(146f, 224f)
                     updateStick(vx, vy, joyR)
                 }
             }
@@ -119,7 +133,7 @@ class TouchControls {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 if (pointerId == joystickPointerId || actionMasked == MotionEvent.ACTION_CANCEL) {
-                    resetStick()
+                    resetStick(lh)
                 }
             }
         }
@@ -155,34 +169,46 @@ class TouchControls {
 
     fun render(canvas: Canvas, settings: GameSettings, canInteract: Boolean, potionCount: Int) {
         val alpha = (settings.controlOpacity * 255).toInt().coerceIn(60, 255)
-        val s = settings.controlScale
+        val s = settings.controlScale.coerceIn(0.75f, 1.20f)
         val joyR = baseJoyRadius * s
         val btnR = baseBtnRadius * s
+        val lh = settings.leftHandedLayout
+
+        val defaultBaseX = if (lh) 418f else 62f
+        val drawBaseX = if (joystickPointerId == -1) defaultBaseX else joyBaseX
+        val drawKnobX = if (joystickPointerId == -1) defaultBaseX else joyKnobX
+        val drawBaseY = if (joystickPointerId == -1) 204f else joyBaseY
+        val drawKnobY = if (joystickPointerId == -1) 204f else joyKnobY
 
         // Virtual joystick base & knob
         circlePaint.color = Color.argb((alpha * 0.45f).toInt(), 20, 26, 28)
-        canvas.drawCircle(joyBaseX, joyBaseY, joyR, circlePaint)
+        canvas.drawCircle(drawBaseX, drawBaseY, joyR, circlePaint)
         strokePaint.color = Color.argb(alpha, 164, 174, 168)
-        canvas.drawCircle(joyBaseX, joyBaseY, joyR, strokePaint)
+        canvas.drawCircle(drawBaseX, drawBaseY, joyR, strokePaint)
 
         circlePaint.color = Color.argb(alpha, 206, 214, 208)
-        canvas.drawCircle(joyKnobX, joyKnobY, joyR * 0.38f, circlePaint)
+        canvas.drawCircle(drawKnobX, drawKnobY, joyR * 0.38f, circlePaint)
+
+        val atkX = mirrorX(436f, lh)
+        val actX = mirrorX(374f, lh)
+        val runX = mirrorX(440f, lh)
+        val potX = mirrorX(380f, lh)
 
         // Attack button (primary)
-        drawCircleButton(canvas, 434f, 214f, btnR * 1.12f, Color.rgb(142, 46, 44), Color.rgb(228, 176, 152), "ATK", alpha)
+        drawCircleButton(canvas, atkX, 222f, btnR * 1.12f, Color.rgb(142, 46, 44), Color.rgb(228, 176, 152), "ATK", alpha)
 
         // Interact button (highlights amber when an NPC/chest/sign/loot is in range)
         val actFill = if (canInteract) Color.rgb(164, 122, 46) else Color.rgb(44, 52, 56)
         val actStroke = if (canInteract) Color.rgb(246, 214, 118) else Color.rgb(148, 158, 162)
-        drawCircleButton(canvas, 384f, 226f, btnR * 0.96f, actFill, actStroke, "ACT", alpha)
+        drawCircleButton(canvas, actX, 226f, btnR * 0.96f, actFill, actStroke, "ACT", alpha)
 
         // Run toggle
         val runFill = if (runToggled) Color.rgb(52, 108, 76) else Color.rgb(40, 48, 52)
-        drawCircleButton(canvas, 434f, 162f, btnR * 0.84f, runFill, Color.rgb(162, 182, 172), "RUN", alpha)
+        drawCircleButton(canvas, runX, 160f, btnR * 0.84f, runFill, Color.rgb(162, 182, 172), "RUN", alpha)
 
         // Quick Potion
         val potLabel = if (potionCount > 0) "POT:$potionCount" else "POT:0"
-        drawCircleButton(canvas, 384f, 176f, btnR * 0.84f, Color.rgb(66, 44, 54), Color.rgb(198, 132, 140), potLabel, alpha)
+        drawCircleButton(canvas, potX, 166f, btnR * 0.84f, Color.rgb(66, 44, 54), Color.rgb(198, 132, 140), potLabel, alpha)
 
         // Top-right menu buttons
         drawTopMenuBtn(canvas, 338f, 6f, 30f, 18f, "INV", alpha)

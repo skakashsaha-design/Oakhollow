@@ -7,15 +7,15 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Ultra-lightweight 8-bit procedural sound effect synthesizer using AudioTrack.
+ * Ultra-lightweight 8-bit procedural SFX + background music synthesizer using AudioTrack.
  *
  * Memory optimizations for 1 GB RAM / Android 8.1 (API 27) devices:
- * - Uses unsigned 8-bit PCM (ENCODING_PCM_8BIT) at 8,000 Hz mono (~0.3-2.4 KB per SFX, < 8 KB total).
- * - Reuses a single persistent MODE_STREAM AudioTrack and a single pre-allocated scratch ByteArray
- *   on one worker thread so rapid combat/UI triggers cause zero heap churn or native track leaks.
+ * - SFX: Unsigned 8-bit PCM (ENCODING_PCM_8BIT) at 8,000 Hz mono (< 8 KB total) on one shared AudioTrack.
+ * - Music: Streams a gentle medieval 8-bit loop on-the-fly in 1 KB chunks (~1 KB scratch buffer, zero MP3/OGG bloat).
  */
 class AudioManager(private var settings: GameSettings) {
 
@@ -28,35 +28,131 @@ class AudioManager(private var settings: GameSettings) {
         const val SFX_LEVEL_UP = 5
 
         private const val SAMPLE_RATE = 8000
+        private const val MUSIC_CHUNK_BYTES = 1024
     }
 
     private val sfxExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "OakhollowAudio8Bit").apply { priority = Thread.MIN_PRIORITY }
+        Thread(r, "OakhollowSfx8Bit").apply { priority = Thread.MIN_PRIORITY }
     }
 
-    // All 6 procedural 8-bit SFX buffers together occupy under 8 KB in RAM.
     private val buffers: Array<ByteArray> = arrayOf(
-        bakeSquareSweep(520f, 170f, 0.085f),                  // SFX_ATTACK
-        bakeNoisePulse(190f, 85f, 0.10f),                     // SFX_HIT
-        bakeArpeggio(floatArrayOf(523f, 659f), 0.065f),       // SFX_PICKUP
-        bakeSquareSweep(660f, 520f, 0.035f),                  // SFX_UI
-        bakeArpeggio(floatArrayOf(440f, 554f, 659f, 880f), 0.075f), // SFX_QUEST
-        bakeArpeggio(floatArrayOf(392f, 494f, 587f, 784f), 0.080f)  // SFX_LEVEL_UP
+        bakeSquareSweep(520f, 170f, 0.085f),
+        bakeNoisePulse(190f, 85f, 0.10f),
+        bakeArpeggio(floatArrayOf(523f, 659f), 0.065f),
+        bakeSquareSweep(660f, 520f, 0.035f),
+        bakeArpeggio(floatArrayOf(440f, 554f, 659f, 880f), 0.075f),
+        bakeArpeggio(floatArrayOf(392f, 494f, 587f, 784f), 0.080f)
     )
 
-    // Pre-allocated scratch buffer sized to largest SFX so playSfx allocates 0 bytes.
     private val maxBufferLen: Int = buffers.maxOf { it.size }
-    private val scratchBuffer = ByteArray(maxBufferLen)
-
-    // Coalesces rapid triggers to avoid audio queue lag on low-end CPUs.
+    private val sfxScratch = ByteArray(maxBufferLen)
     private val pendingSfxId = AtomicInteger(-1)
-    private var sharedTrack: AudioTrack? = null
+    private var sfxTrack: AudioTrack? = null
+
+    // Lightweight 16-step Oakhollow ambient motif (frequencies in Hz: D minor pentatonic / Dorian feel)
+    private val melodyNotes = floatArrayOf(
+        293.66f, 349.23f, 440.00f, 392.00f,
+        349.23f, 329.63f, 293.66f, 261.63f,
+        293.66f, 349.23f, 523.25f, 440.00f,
+        392.00f, 349.23f, 329.63f, 293.66f
+    )
+    private val bassNotes = floatArrayOf(
+        146.83f, 146.83f, 174.61f, 174.61f,
+        130.81f, 130.81f, 146.83f, 110.00f,
+        146.83f, 146.83f, 196.00f, 174.61f,
+        130.81f, 146.83f, 110.00f, 146.83f
+    )
+
+    private val musicScratch = ByteArray(MUSIC_CHUNK_BYTES)
+    private var musicThread: Thread? = null
+
+    @Volatile
+    private var musicPlayingDesired = false
 
     @Volatile
     private var released = false
 
     fun updateSettings(newSettings: GameSettings) {
         settings = newSettings
+        if (settings.muted || settings.musicVolume <= 0.01f) {
+            stopMusicThread()
+        } else if (musicPlayingDesired) {
+            startMusicThreadIfNeeded()
+        }
+    }
+
+    fun setMusicActive(active: Boolean) {
+        musicPlayingDesired = active
+        if (active && !released && !settings.muted && settings.musicVolume > 0.01f) {
+            startMusicThreadIfNeeded()
+        } else {
+            stopMusicThread()
+        }
+    }
+
+    private fun startMusicThreadIfNeeded() {
+        val current = musicThread
+        if (current != null && current.isAlive) return
+        val t = Thread({ runMusicLoop() }, "OakhollowMusic8Bit").apply {
+            priority = Thread.MIN_PRIORITY
+        }
+        musicThread = t
+        t.start()
+    }
+
+    private fun stopMusicThread() {
+        val t = musicThread
+        musicThread = null
+        t?.interrupt()
+    }
+
+    private fun runMusicLoop() {
+        var track: AudioTrack? = null
+        try {
+            track = createMono8BitStreamTrack(2048) ?: return
+            track.play()
+
+            var sampleIndex = 0L
+            val samplesPerStep = SAMPLE_RATE / 2 // 0.5s per note step (120 BPM half-notes)
+            var melPhase = 0.0
+            var bassPhase = 0.0
+
+            while (!released && musicPlayingDesired && !settings.muted && settings.musicVolume > 0.01f && !Thread.currentThread().isInterrupted) {
+                val vol = settings.musicVolume.coerceIn(0f, 1f)
+                for (i in 0 until MUSIC_CHUNK_BYTES) {
+                    val step = ((sampleIndex / samplesPerStep) % melodyNotes.size).toInt()
+                    val stepPos = (sampleIndex % samplesPerStep).toFloat() / samplesPerStep
+                    val env = if (stepPos < 0.08f) stepPos / 0.08f else (1f - stepPos * 0.65f)
+
+                    val mFreq = melodyNotes[step]
+                    val bFreq = bassNotes[step]
+                    melPhase = (melPhase + mFreq / SAMPLE_RATE) % 1.0
+                    bassPhase = (bassPhase + bFreq / SAMPLE_RATE) % 1.0
+
+                    // Soft 25% pulse lead + warm triangle bass
+                    val pulse = if (melPhase < 0.25) 0.55 else -0.55
+                    val tri = (1.0 - 4.0 * abs(bassPhase - 0.5)) * 0.55
+
+                    val mixed = (pulse * env * 0.55 + tri * 0.45) * vol * 56.0
+                    musicScratch[i] = (128 + mixed.toInt()).coerceIn(0, 255).toByte()
+                    sampleIndex++
+                }
+                track.write(musicScratch, 0, MUSIC_CHUNK_BYTES)
+            }
+        } catch (_: Exception) {
+            // Keep game safe on low-end audio hardware interruptions
+        } finally {
+            if (track != null) {
+                try {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    track.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     fun playSfx(sfxId: Int) {
@@ -64,7 +160,7 @@ class AudioManager(private var settings: GameSettings) {
         if (sfxId !in buffers.indices) return
 
         val previous = pendingSfxId.getAndSet(sfxId)
-        if (previous != -1) return // Worker is already scheduled to play latest queued SFX
+        if (previous != -1) return
 
         sfxExecutor.execute {
             if (released) return@execute
@@ -76,44 +172,48 @@ class AudioManager(private var settings: GameSettings) {
 
     private fun playBuffer8Bit(source: ByteArray, volume: Float) {
         try {
-            val track = ensureTrack() ?: return
+            val track = ensureSfxTrack() ?: return
             val vol = volume.coerceIn(0f, 1f)
             val len = source.size
 
-            // Scale unsigned 8-bit PCM around 128 center into pre-allocated scratchBuffer.
             for (i in 0 until len) {
                 val centered = (source[i].toInt() and 0xFF) - 128
                 val scaled = 128 + (centered * vol).toInt()
-                scratchBuffer[i] = scaled.coerceIn(0, 255).toByte()
+                sfxScratch[i] = scaled.coerceIn(0, 255).toByte()
             }
 
             if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
                 track.play()
             }
-            track.write(scratchBuffer, 0, len)
+            track.write(sfxScratch, 0, len)
         } catch (_: Exception) {
-            releaseTrackSafely()
+            releaseSfxTrackSafely()
         }
     }
 
-    private fun ensureTrack(): AudioTrack? {
-        val existing = sharedTrack
+    private fun ensureSfxTrack(): AudioTrack? {
+        val existing = sfxTrack
         if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
             return existing
         }
-        releaseTrackSafely()
+        releaseSfxTrackSafely()
+        val created = createMono8BitStreamTrack(1024) ?: return null
+        sfxTrack = created
+        return created
+    }
 
+    private fun createMono8BitStreamTrack(minFallbackBytes: Int): AudioTrack? {
         val minBytes = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_8BIT
-        ).coerceAtLeast(1024)
+        ).coerceAtLeast(minFallbackBytes)
 
-        val created = AudioTrack.Builder()
+        val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
             .setAudioFormat(
@@ -127,37 +227,34 @@ class AudioManager(private var settings: GameSettings) {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        if (created.state != AudioTrack.STATE_INITIALIZED) {
-            created.release()
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
             return null
         }
-        sharedTrack = created
-        return created
+        return track
     }
 
-    private fun releaseTrackSafely() {
-        val t = sharedTrack
-        sharedTrack = null
+    private fun releaseSfxTrackSafely() {
+        val t = sfxTrack
+        sfxTrack = null
         if (t != null) {
             try {
-                if (t.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    t.stop()
-                }
+                if (t.playState == AudioTrack.PLAYSTATE_PLAYING) t.stop()
             } catch (_: Exception) {
-                // Ignore stop errors during teardown
             }
             try {
                 t.release()
             } catch (_: Exception) {
-                // Ignore release errors
             }
         }
     }
 
     fun release() {
         released = true
+        musicPlayingDesired = false
+        stopMusicThread()
         pendingSfxId.set(-1)
-        sfxExecutor.execute { releaseTrackSafely() }
+        sfxExecutor.execute { releaseSfxTrackSafely() }
         sfxExecutor.shutdown()
     }
 
@@ -187,7 +284,6 @@ class AudioManager(private var settings: GameSettings) {
             val freq = startHz + (endHz - startHz) * t
             val env = 1f - t
             phase += 2.0 * PI * freq / SAMPLE_RATE
-            // Lightweight deterministic LFSR bit-noise mixed with low square punch
             val bit = ((lfsr shr 0) xor (lfsr shr 2) xor (lfsr shr 3)) and 1
             lfsr = (lfsr shr 1) or (bit shl 14)
             val noise = if (bit == 1) 0.5 else -0.5

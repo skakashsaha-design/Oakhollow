@@ -18,13 +18,16 @@ import com.oakhollow.rpg.systems.EquipSlot
 import com.oakhollow.rpg.systems.GameSettings
 import com.oakhollow.rpg.systems.InventoryManager
 import com.oakhollow.rpg.systems.ItemManager
+import com.oakhollow.rpg.systems.KeyMapper
 import com.oakhollow.rpg.systems.MapManager
+import com.oakhollow.rpg.systems.MappedAction
 import com.oakhollow.rpg.systems.QuestManager
 import com.oakhollow.rpg.systems.QuestStatus
 import com.oakhollow.rpg.systems.SaveManager
 import com.oakhollow.rpg.systems.TimeManager
 import com.oakhollow.rpg.ui.HudAction
 import com.oakhollow.rpg.ui.ScreenState
+import com.oakhollow.rpg.ui.SettingsTab
 import com.oakhollow.rpg.ui.TouchControls
 import com.oakhollow.rpg.ui.UIManager
 import com.oakhollow.rpg.world.InteractableType
@@ -33,7 +36,8 @@ import kotlin.math.hypot
 
 /**
  * Central game state & system coordinator.
- * Keeps simulation decoupled from Android View lifecycle while sharing pre-allocated pools.
+ * Enforces strictly one active screen/overlay at a time (zero overlapping screens),
+ * integrates KeyMapper, Graphics settings, 8-bit Music/SFX, and landscape TouchControls.
  */
 class GameManager(context: Context) {
 
@@ -57,7 +61,8 @@ class GameManager(context: Context) {
     private val inventoryManager = InventoryManager()
     private val mapManager = MapManager()
     private val saveManager = SaveManager(context)
-    private var settings: GameSettings = saveManager.loadSettings()
+    private val keyMapper = KeyMapper()
+    private var settings: GameSettings = saveManager.loadSettings(keyMapper)
     private val audioManager = AudioManager(settings)
 
     private val touchControls = TouchControls()
@@ -88,7 +93,26 @@ class GameManager(context: Context) {
     fun getInventory(): InventoryManager = inventoryManager
     fun getSpriteAtlas(): SpriteAtlas = spriteAtlas
     fun isInventoryOpen(): Boolean = screenState == ScreenState.INVENTORY
+    fun getTargetFps(): Int = settings.targetFps
+    fun isPixelCrispEnabled(): Boolean = settings.pixelCrisp
     fun playUiClickSfx() = audioManager.playSfx(AudioManager.SFX_UI)
+
+    fun onAppResume() {
+        audioManager.setMusicActive(true)
+    }
+
+    fun onAppPause() {
+        clearHeldInputs()
+        audioManager.setMusicActive(false)
+        if (screenState == ScreenState.PLAYING || screenState == ScreenState.PAUSE || screenState == ScreenState.INVENTORY) {
+            saveManager.saveGame(player, inventoryManager, questManager, world, timeManager.elapsedSeconds)
+        }
+    }
+
+    fun clearHeldInputs() {
+        touchControls.resetStick(settings.leftHandedLayout)
+        keyMapper.clearHeld()
+    }
 
     fun useOrEquipInventorySlot(index: Int) {
         showToast(inventoryManager.useOrEquipSlot(index, player))
@@ -102,14 +126,122 @@ class GameManager(context: Context) {
         showToast(inventoryManager.unequipSlot(slot, player))
     }
 
+    private fun setScreenState(next: ScreenState) {
+        if (screenState == next) return
+        val wasInv = screenState == ScreenState.INVENTORY
+        val willBeInv = next == ScreenState.INVENTORY
+        screenState = next
+        if (wasInv && !willBeInv) {
+            onInventoryVisibilityChanged?.invoke(false)
+        } else if (!wasInv && willBeInv) {
+            onInventoryVisibilityChanged?.invoke(true)
+        }
+    }
+
     fun closeInventoryOverlay(saveNow: Boolean = true) {
         if (saveNow) {
             saveManager.saveGame(player, inventoryManager, questManager, world, timeManager.elapsedSeconds)
         }
-        onInventoryVisibilityChanged?.invoke(false)
-        if (screenState == ScreenState.INVENTORY) {
-            screenState = ScreenState.PLAYING
+        setScreenState(ScreenState.PLAYING)
+    }
+
+    fun handleBackPressed(): Boolean {
+        if (screenState == ScreenState.SETTINGS && keyMapper.awaitingRebind != null) {
+            keyMapper.awaitingRebind = null
+            return true
         }
+        return when (screenState) {
+            ScreenState.INVENTORY -> {
+                closeInventoryOverlay(saveNow = true)
+                true
+            }
+            ScreenState.QUESTS, ScreenState.MAP -> {
+                setScreenState(ScreenState.PLAYING)
+                true
+            }
+            ScreenState.SETTINGS -> {
+                saveManager.saveSettings(settings, keyMapper)
+                setScreenState(returnFromSettingsState)
+                true
+            }
+            ScreenState.PAUSE -> {
+                setScreenState(ScreenState.PLAYING)
+                true
+            }
+            ScreenState.PLAYING -> {
+                if (dialogueSystem.isOpen) {
+                    dialogueSystem.close(false)
+                } else {
+                    clearHeldInputs()
+                    setScreenState(ScreenState.PAUSE)
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun onHardwareKeyDown(keyCode: Int): Boolean {
+        if (screenState == ScreenState.SETTINGS && uiManager.activeSettingsTab == SettingsTab.KEY_MAPPER) {
+            if (keyMapper.awaitingRebind != null) {
+                keyMapper.onKeyDown(keyCode)
+                audioManager.playSfx(AudioManager.SFX_UI)
+                saveManager.saveSettings(settings, keyMapper)
+                return true
+            }
+        }
+
+        val action = keyMapper.onKeyDown(keyCode) ?: return false
+
+        if (screenState != ScreenState.PLAYING) {
+            if (action == MappedAction.PAUSE || (action == MappedAction.INVENTORY && screenState == ScreenState.INVENTORY)) {
+                return handleBackPressed()
+            }
+            return true
+        }
+
+        if (dialogueSystem.isOpen) {
+            if (action == MappedAction.INTERACT || action == MappedAction.ATTACK) {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                dialogueSystem.advance()
+            }
+            return true
+        }
+
+        when (action) {
+            MappedAction.ATTACK -> combatSystem.performPlayerAttack(player, enemyPool, lootPool, questManager, audioManager)
+            MappedAction.INTERACT -> triggerInteraction()
+            MappedAction.QUICK_POTION -> {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                showToast(inventoryManager.useFirstPotion(player))
+            }
+            MappedAction.INVENTORY -> {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                clearHeldInputs()
+                setScreenState(ScreenState.INVENTORY)
+            }
+            MappedAction.QUESTS -> {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                clearHeldInputs()
+                setScreenState(ScreenState.QUESTS)
+            }
+            MappedAction.MAP -> {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                clearHeldInputs()
+                setScreenState(ScreenState.MAP)
+            }
+            MappedAction.PAUSE -> {
+                audioManager.playSfx(AudioManager.SFX_UI)
+                clearHeldInputs()
+                setScreenState(ScreenState.PAUSE)
+            }
+            else -> Unit
+        }
+        return true
+    }
+
+    fun onHardwareKeyUp(keyCode: Int): Boolean {
+        return keyMapper.onKeyUp(keyCode)
     }
 
     fun onViewportReady(w: Int, h: Int) {
@@ -128,11 +260,13 @@ class GameManager(context: Context) {
         world.discoveredAreas.add("Oakhollow Village")
         timeManager.reset()
         dialogueSystem.close(false)
-        touchControls.resetStick()
+        clearHeldInputs()
         snapCameraToPlayer()
         if (!stayOnTitle) {
-            screenState = ScreenState.PLAYING
+            setScreenState(ScreenState.PLAYING)
             showToast("Welcome to Oakhollow Village!")
+        } else {
+            setScreenState(ScreenState.TITLE)
         }
     }
 
@@ -144,18 +278,12 @@ class GameManager(context: Context) {
             lootPool.clearAll()
             enemyPool.spawnMilestoneSlimes()
             dialogueSystem.close(false)
-            touchControls.resetStick()
+            clearHeldInputs()
             snapCameraToPlayer()
-            screenState = ScreenState.PLAYING
+            setScreenState(ScreenState.PLAYING)
             showToast("Game loaded.")
         } else {
             showToast("No valid save found.")
-        }
-    }
-
-    fun autoSaveOnPause() {
-        if (screenState == ScreenState.PLAYING || screenState == ScreenState.PAUSE) {
-            saveManager.saveGame(player, inventoryManager, questManager, world, timeManager.elapsedSeconds)
         }
     }
 
@@ -174,28 +302,30 @@ class GameManager(context: Context) {
             return
         }
 
-        // Advance shader-free TimeManager (updates globalBrightness & overlay tint)
         timeManager.update(dt)
 
         if (!dialogueSystem.isOpen) {
+            val keyX = keyMapper.getMoveX()
+            val keyY = keyMapper.getMoveY()
+            val mx = if (keyX != 0f) keyX else touchControls.moveX
+            val my = if (keyY != 0f) keyY else touchControls.moveY
+            val wantsRun = touchControls.runToggled || keyMapper.isRunHeld()
+
             player.update(
                 dt = dt,
-                moveX = touchControls.moveX,
-                moveY = touchControls.moveY,
-                wantsRun = touchControls.runToggled,
+                moveX = mx,
+                moveY = my,
+                wantsRun = wantsRun,
                 world = world
             )
 
-            // Discover areas on entry
             val newlyDiscovered = world.updateAreaDiscovery(player.x, player.y)
             if (newlyDiscovered != null) {
                 showToast("Entered $newlyDiscovered")
             }
 
-            // Update Guard Alden
             guardAlden.update(dt, timeManager.isDuskOrNight)
 
-            // Update pooled enemies with TimeManager globalBrightness awareness
             for (enemy in enemyPool.enemies) {
                 val dmgToPlayer = enemy.update(dt, player, world, timeManager.globalBrightness)
                 if (dmgToPlayer > 0) {
@@ -210,7 +340,6 @@ class GameManager(context: Context) {
             }
             enemyPool.applySeparation(world)
 
-            // Update pooled loot drops & auto-pickup when walking close
             for (drop in lootPool.drops) {
                 if (!drop.active) continue
                 drop.update(dt)
@@ -220,8 +349,8 @@ class GameManager(context: Context) {
             }
 
             if (player.isDead) {
-                touchControls.resetStick()
-                screenState = ScreenState.GAME_OVER
+                clearHeldInputs()
+                setScreenState(ScreenState.GAME_OVER)
             }
         }
 
@@ -280,14 +409,12 @@ class GameManager(context: Context) {
             return
         }
 
-        // 1. Guard Alden nearby?
         if (hypot(guardAlden.x - player.x, guardAlden.y - player.y) <= 28f) {
             audioManager.playSfx(AudioManager.SFX_UI)
             interactWithGuardAlden()
             return
         }
 
-        // 2. World object nearby?
         val obj = world.findNearbyInteractable(player.x, player.y) ?: return
         audioManager.playSfx(AudioManager.SFX_UI)
         when (obj.type) {
@@ -378,31 +505,29 @@ class GameManager(context: Context) {
                 }
                 HudAction.INVENTORY -> {
                     audioManager.playSfx(AudioManager.SFX_UI)
-                    touchControls.resetStick()
-                    screenState = ScreenState.INVENTORY
-                    onInventoryVisibilityChanged?.invoke(true)
+                    clearHeldInputs()
+                    setScreenState(ScreenState.INVENTORY)
                 }
                 HudAction.QUESTS -> {
                     audioManager.playSfx(AudioManager.SFX_UI)
-                    touchControls.resetStick()
-                    screenState = ScreenState.QUESTS
+                    clearHeldInputs()
+                    setScreenState(ScreenState.QUESTS)
                 }
                 HudAction.MAP -> {
                     audioManager.playSfx(AudioManager.SFX_UI)
-                    touchControls.resetStick()
-                    screenState = ScreenState.MAP
+                    clearHeldInputs()
+                    setScreenState(ScreenState.MAP)
                 }
                 HudAction.PAUSE -> {
                     audioManager.playSfx(AudioManager.SFX_UI)
-                    touchControls.resetStick()
-                    screenState = ScreenState.PAUSE
+                    clearHeldInputs()
+                    setScreenState(ScreenState.PAUSE)
                 }
                 HudAction.NONE -> Unit
             }
             return
         }
 
-        // Modal screens respond to ACTION_DOWN taps
         if (event.actionMasked != MotionEvent.ACTION_DOWN) return
 
         when (screenState) {
@@ -411,12 +536,12 @@ class GameManager(context: Context) {
             ScreenState.QUESTS -> {
                 if (uiManager.inRect(vx, vy, 348f, 40f, 46f, 16f) || vx < 74f || vx > 406f) {
                     audioManager.playSfx(AudioManager.SFX_UI)
-                    screenState = ScreenState.PLAYING
+                    setScreenState(ScreenState.PLAYING)
                 }
             }
             ScreenState.MAP -> {
                 audioManager.playSfx(AudioManager.SFX_UI)
-                screenState = ScreenState.PLAYING
+                setScreenState(ScreenState.PLAYING)
             }
             ScreenState.PAUSE -> handlePauseTouch(vx, vy)
             ScreenState.SETTINGS -> handleSettingsTouch(vx, vy)
@@ -425,7 +550,7 @@ class GameManager(context: Context) {
                     audioManager.playSfx(AudioManager.SFX_UI)
                     player.respawn(world.villageSpawnX, world.villageSpawnY)
                     snapCameraToPlayer()
-                    screenState = ScreenState.PLAYING
+                    setScreenState(ScreenState.PLAYING)
                     showToast("Recovered at Oakhollow Village")
                 }
             }
@@ -435,27 +560,28 @@ class GameManager(context: Context) {
 
     private fun handleTitleTouch(vx: Float, vy: Float) {
         val hasSave = saveManager.hasSaveFile()
-        if (hasSave && uiManager.inRect(vx, vy, 165f, 108f, 150f, 26f)) {
+        if (hasSave && uiManager.inRect(vx, vy, 165f, 104f, 150f, 26f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             loadSavedGame()
-        } else if (uiManager.inRect(vx, vy, 165f, 142f, 150f, 26f)) {
+        } else if (uiManager.inRect(vx, vy, 165f, 138f, 150f, 26f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             startNewGame(stayOnTitle = false)
-        } else if (uiManager.inRect(vx, vy, 165f, 176f, 150f, 26f)) {
+        } else if (uiManager.inRect(vx, vy, 165f, 172f, 150f, 26f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             returnFromSettingsState = ScreenState.TITLE
-            screenState = ScreenState.SETTINGS
+            setScreenState(ScreenState.SETTINGS)
         }
     }
 
     private fun handleInventoryTouch(vx: Float, vy: Float) {
+        if (onInventoryVisibilityChanged != null) return
+
         if (uiManager.inRect(vx, vy, 380f, 26f, 46f, 16f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
-            screenState = ScreenState.PLAYING
+            setScreenState(ScreenState.PLAYING)
             return
         }
 
-        // Check 4x4 grid taps
         val startX = 56f
         val startY = 46f
         val cellSize = 32f
@@ -491,52 +617,134 @@ class GameManager(context: Context) {
     private fun handlePauseTouch(vx: Float, vy: Float) {
         if (uiManager.inRect(vx, vy, 170f, 68f, 140f, 24f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
-            screenState = ScreenState.PLAYING
+            setScreenState(ScreenState.PLAYING)
         } else if (uiManager.inRect(vx, vy, 170f, 98f, 140f, 24f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             val ok = saveManager.saveGame(player, inventoryManager, questManager, world, timeManager.elapsedSeconds)
             showToast(if (ok) "Game saved offline!" else "Save failed.")
-            screenState = ScreenState.PLAYING
+            setScreenState(ScreenState.PLAYING)
         } else if (uiManager.inRect(vx, vy, 170f, 128f, 140f, 24f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             loadSavedGame()
         } else if (uiManager.inRect(vx, vy, 170f, 158f, 140f, 24f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
             returnFromSettingsState = ScreenState.PAUSE
-            screenState = ScreenState.SETTINGS
+            setScreenState(ScreenState.SETTINGS)
         } else if (uiManager.inRect(vx, vy, 170f, 188f, 140f, 24f)) {
             audioManager.playSfx(AudioManager.SFX_UI)
-            screenState = ScreenState.TITLE
+            setScreenState(ScreenState.TITLE)
         }
     }
 
     private fun handleSettingsTouch(vx: Float, vy: Float) {
-        if (uiManager.inRect(vx, vy, 318f, 36f, 48f, 16f)) {
+        if (uiManager.inRect(vx, vy, 376f, 24f, 48f, 18f)) {
+            keyMapper.awaitingRebind = null
             audioManager.playSfx(AudioManager.SFX_UI)
-            saveManager.saveSettings(settings)
-            screenState = returnFromSettingsState
+            saveManager.saveSettings(settings, keyMapper)
+            setScreenState(returnFromSettingsState)
             return
         }
-        if (uiManager.inRect(vx, vy, 286f, 64f, 34f, 18f)) {
-            settings.controlScale = (settings.controlScale - 0.1f).coerceIn(0.75f, 1.35f)
-        } else if (uiManager.inRect(vx, vy, 326f, 64f, 34f, 18f)) {
-            settings.controlScale = (settings.controlScale + 0.1f).coerceIn(0.75f, 1.35f)
-        } else if (uiManager.inRect(vx, vy, 286f, 96f, 34f, 18f)) {
-            settings.controlOpacity = (settings.controlOpacity - 0.1f).coerceIn(0.35f, 1.0f)
-        } else if (uiManager.inRect(vx, vy, 326f, 96f, 34f, 18f)) {
-            settings.controlOpacity = (settings.controlOpacity + 0.1f).coerceIn(0.35f, 1.0f)
-        } else if (uiManager.inRect(vx, vy, 286f, 128f, 34f, 18f)) {
-            settings.sfxVolume = (settings.sfxVolume - 0.15f).coerceIn(0f, 1.0f)
-        } else if (uiManager.inRect(vx, vy, 326f, 128f, 34f, 18f)) {
-            settings.sfxVolume = (settings.sfxVolume + 0.15f).coerceIn(0f, 1.0f)
-        } else if (uiManager.inRect(vx, vy, 286f, 160f, 74f, 18f)) {
-            settings.muted = !settings.muted
-        } else {
-            return
+
+        // Settings tab bar (y = 48..66)
+        val tabWidth = 86f
+        val tabGap = 6f
+        val tabs = SettingsTab.values()
+        for (i in tabs.indices) {
+            val tx = 56f + i * (tabWidth + tabGap)
+            if (uiManager.inRect(vx, vy, tx, 48f, tabWidth, 18f)) {
+                keyMapper.awaitingRebind = null
+                uiManager.activeSettingsTab = tabs[i]
+                audioManager.playSfx(AudioManager.SFX_UI)
+                return
+            }
         }
-        audioManager.updateSettings(settings)
-        audioManager.playSfx(AudioManager.SFX_UI)
-        saveManager.saveSettings(settings)
+
+        var changed = false
+        when (uiManager.activeSettingsTab) {
+            SettingsTab.AUDIO -> {
+                if (uiManager.inRect(vx, vy, 310f, 82f, 46f, 20f)) {
+                    settings.musicVolume = (settings.musicVolume - 0.1f).coerceIn(0f, 1f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 364f, 82f, 46f, 20f)) {
+                    settings.musicVolume = (settings.musicVolume + 0.1f).coerceIn(0f, 1f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 114f, 46f, 20f)) {
+                    settings.sfxVolume = (settings.sfxVolume - 0.1f).coerceIn(0f, 1f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 364f, 114f, 46f, 20f)) {
+                    settings.sfxVolume = (settings.sfxVolume + 0.1f).coerceIn(0f, 1f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 146f, 100f, 20f)) {
+                    settings.muted = !settings.muted
+                    changed = true
+                }
+            }
+
+            SettingsTab.GRAPHICS -> {
+                if (uiManager.inRect(vx, vy, 310f, 82f, 100f, 20f)) {
+                    settings.targetFps = when (settings.targetFps) {
+                        30 -> 45
+                        45 -> 60
+                        else -> 30
+                    }
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 114f, 100f, 20f)) {
+                    settings.pixelCrisp = !settings.pixelCrisp
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 146f, 100f, 20f)) {
+                    settings.dayNightTintEnabled = !settings.dayNightTintEnabled
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 178f, 100f, 20f)) {
+                    settings.showDamageNumbers = !settings.showDamageNumbers
+                    changed = true
+                }
+            }
+
+            SettingsTab.CONTROLS -> {
+                if (uiManager.inRect(vx, vy, 310f, 82f, 46f, 20f)) {
+                    settings.controlScale = (settings.controlScale - 0.05f).coerceIn(0.75f, 1.20f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 364f, 82f, 46f, 20f)) {
+                    settings.controlScale = (settings.controlScale + 0.05f).coerceIn(0.75f, 1.20f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 114f, 46f, 20f)) {
+                    settings.controlOpacity = (settings.controlOpacity - 0.1f).coerceIn(0.35f, 1.0f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 364f, 114f, 46f, 20f)) {
+                    settings.controlOpacity = (settings.controlOpacity + 0.1f).coerceIn(0.35f, 1.0f)
+                    changed = true
+                } else if (uiManager.inRect(vx, vy, 310f, 146f, 100f, 20f)) {
+                    settings.leftHandedLayout = !settings.leftHandedLayout
+                    touchControls.resetStick(settings.leftHandedLayout)
+                    changed = true
+                }
+            }
+
+            SettingsTab.KEY_MAPPER -> {
+                val actions = MappedAction.values()
+                for (i in actions.indices) {
+                    val col = i / 6
+                    val row = i % 6
+                    val rx = 56f + col * 188f
+                    val ry = 76f + row * 22f
+                    if (uiManager.inRect(vx, vy, rx + 96f, ry + 1f, 82f, 18f)) {
+                        keyMapper.awaitingRebind = if (keyMapper.awaitingRebind == actions[i]) null else actions[i]
+                        audioManager.playSfx(AudioManager.SFX_UI)
+                        return
+                    }
+                }
+                if (uiManager.inRect(vx, vy, 56f, 218f, 96f, 20f)) {
+                    keyMapper.resetDefaults()
+                    changed = true
+                }
+            }
+        }
+
+        if (changed) {
+            audioManager.updateSettings(settings)
+            audioManager.playSfx(AudioManager.SFX_UI)
+            saveManager.saveSettings(settings, keyMapper)
+        }
     }
 
     private fun showToast(msg: String) {
@@ -547,15 +755,12 @@ class GameManager(context: Context) {
     fun render(canvas: Canvas) {
         canvas.drawColor(Color.BLACK)
 
-        // 1. World terrain & props (chunk-culled)
         world.render(canvas, spriteAtlas, camX, camY, drawPaint)
 
-        // 2. Loot pouches
         for (drop in lootPool.drops) {
             drop.render(canvas, spriteAtlas, camX, camY, drawPaint)
         }
 
-        // 3. NPC Guard Alden with quest indicator
         val q = questManager.getQuest(QuestManager.QUEST_TROUBLE_IN_FOREST)
         val guardMarker = when (q?.status) {
             QuestStatus.AVAILABLE -> "!"
@@ -564,21 +769,19 @@ class GameManager(context: Context) {
         }
         guardAlden.render(canvas, spriteAtlas, camX, camY, drawPaint, guardMarker)
 
-        // 4. Enemies
         for (enemy in enemyPool.enemies) {
             enemy.render(canvas, spriteAtlas, camX, camY, drawPaint)
         }
 
-        // 5. Player
         player.render(canvas, spriteAtlas, camX, camY, drawPaint)
 
-        // 6. Floating combat/XP text
-        combatSystem.renderFloatingTexts(canvas, camX, camY)
+        combatSystem.renderFloatingTexts(canvas, camX, camY, settings.showDamageNumbers)
 
-        // 7. Shader-free TimeManager global brightness tint
-        timeManager.renderBrightnessOverlay(canvas, nightOverlayPaint)
+        if (settings.dayNightTintEnabled) {
+            timeManager.renderBrightnessOverlay(canvas, nightOverlayPaint)
+        }
 
-        // 8. UI & Touch Overlay
+        // Strictly ONE screen/HUD active at a time — zero overlapping screens
         when (screenState) {
             ScreenState.TITLE -> uiManager.renderTitleScreen(canvas, saveManager.hasSaveFile())
             ScreenState.PLAYING -> {
@@ -607,7 +810,7 @@ class GameManager(context: Context) {
             ScreenState.QUESTS -> uiManager.renderQuestsModal(canvas, questManager)
             ScreenState.MAP -> mapManager.renderMapOverlay(canvas, world, player, guardAlden, questManager)
             ScreenState.PAUSE -> uiManager.renderPauseModal(canvas)
-            ScreenState.SETTINGS -> uiManager.renderSettingsModal(canvas, settings)
+            ScreenState.SETTINGS -> uiManager.renderSettingsModal(canvas, settings, keyMapper)
             ScreenState.GAME_OVER -> uiManager.renderGameOverModal(canvas)
         }
     }

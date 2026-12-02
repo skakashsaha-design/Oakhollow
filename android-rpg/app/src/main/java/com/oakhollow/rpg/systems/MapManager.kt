@@ -39,9 +39,9 @@ class MapManager {
         questManager: QuestManager
     ) {
         val boxX = 76f
-        val boxY = 24f
+        val boxY = 20f
         val boxW = 328f
-        val boxH = 222f
+        val boxH = 230f
 
         canvas.drawRect(boxX, boxY, boxX + boxW, boxY + boxH, bgPaint)
         canvas.drawRect(boxX, boxY, boxX + boxW, boxY + boxH, borderPaint)
@@ -49,12 +49,12 @@ class MapManager {
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("WORLD MAP  (OFFLINE)", boxX + 12f, boxY + 16f, textPaint)
 
-        // Map canvas area
-        val mapX = boxX + 20f
-        val mapY = boxY + 26f
-        val scale = 5.5f
+        // Centered map canvas area cleanly above the bottom legend
+        val scale = 4.9f
         val mw = world.mapWidth * scale
         val mh = world.mapHeight * scale
+        val mapX = boxX + (boxW - mw) * 0.5f
+        val mapY = boxY + 24f
 
         // Whispering Woods backdrop
         canvas.drawRect(mapX, mapY, mapX + mw, mapY + mh, forestPaint)

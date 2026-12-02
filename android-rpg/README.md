@@ -3,11 +3,11 @@
 A lightweight, strictly offline single-player 2D open-world RPG built natively in Kotlin using `SurfaceView` and `Canvas`—optimized specifically for **1 GB RAM**, **Android 8.1 (API 27)**, and low-end CPUs/GPUs.
 
 ## Milestone 1 Contents
-- **World**: `Oakhollow Village` (safe hub with houses, fences, lanterns, village well, signpost) connected seamlessly to `Whispering Woods` (clearings, stream with bridge, mossy healing shrine, treasure chest).
-- **Time & Brightness**: `TimeManager` updates `globalBrightness` and a flat ARGB tint overlay across Dawn, Day, Dusk, and Night with zero GPU shaders.
-- **Enemy AI**: Pooled `Forest Slime` & `Timber Wolf` entities with `IDLE / PATROL / CHASE / WINDUP / ATTACK / RETURN / DEAD` FSM, obstacle wall-slide steering, pairwise separation, and nocturnal aggression.
-- **Inventory & Equipment**: `InventoryManager` + `res/layout/layout_inventory_grid.xml` (4x4 grid, 4 gear slots, Use/Equip/Drop) synced directly with `SaveManager` atomic JSON persistence.
-- **8-Bit Audio**: `AudioManager` synthesizes unsigned 8-bit PCM SFX (`ENCODING_PCM_8BIT` at 8,000 Hz mono, `< 8 KB` total) using a single reusable `MODE_STREAM` `AudioTrack`.
+- **Landscape & Zero Overlap**: Locked `sensorLandscape` orientation, single active `ScreenState` screen/modal at a time, and spaced touch controls with optional left-handed layout.
+- **Key Mapper & Graphics Settings**: `KeyMapper` supports 12 rebindable keyboard/gamepad actions, while tabbed Settings configure 30/45/60 FPS, Crisp/Soft scaling, Day/Night tint, and Damage popups.
+- **8-Bit Sound & Music**: `AudioManager` synthesizes unsigned 8-bit PCM SFX (`ENCODING_PCM_8BIT` at 8,000 Hz mono) plus an on-the-fly chiptune background music loop (`< 9 KB` total) with independent Music/SFX volume and mute.
+- **World, Time & Enemy AI**: `Oakhollow Village` + `Whispering Woods`, shader-free `TimeManager` `globalBrightness`, Guard Alden's *"Trouble in the Forest"* quest, and pooled Enemy FSM with obstacle sliding.
+- **Inventory & Saves**: Compact landscape `res/layout/layout_inventory_grid.xml` + `InventoryManager` synced with atomic `SaveManager` JSON persistence.
 
 ## Building Debug & Signed Release APKs
 ### Local Keystore + Gradle Build
