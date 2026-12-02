@@ -1,0 +1,6 @@
+{
+  "name": "Oakhollow RPG — Native Android Project",
+  "description": "Milestone 1 native Kotlin Android open-world RPG project optimized for Android 8.1 (API 27) and 1 GB RAM devices, with offline project browser and ZIP exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

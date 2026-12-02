@@ -1,0 +1,2 @@
+-keep class com.oakhollow.rpg.** { *; }
+-dontwarn kotlin.**

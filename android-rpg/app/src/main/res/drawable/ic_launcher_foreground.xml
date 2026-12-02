@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sword blade -->
+    <path
+        android:fillColor="#DCE3EA"
+        android:pathData="M51,22L57,22L57,64L51,64Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,16L58,22L50,22Z" />
+    <!-- Crossguard -->
+    <path
+        android:fillColor="#C9973B"
+        android:pathData="M38,63L70,63L70,69L38,69Z" />
+    <!-- Grip and pommel -->
+    <path
+        android:fillColor="#6D4427"
+        android:pathData="M51,69L57,69L57,82L51,82Z" />
+    <path
+        android:fillColor="#C9973B"
+        android:pathData="M49,82L59,82L59,88L49,88Z" />
+</vector>
