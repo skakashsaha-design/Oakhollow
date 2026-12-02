@@ -37,10 +37,10 @@ export const MEMORY_BUDGET_ROWS: MemoryBudgetRow[] = [
     optimizationNote: 'Zero per-frame allocations in update() or render(), preventing GC stutters on 1 GB RAM.',
   },
   {
-    subsystem: 'Offline PCM Audio',
-    implementation: 'AudioTrack MODE_STATIC (11,025 Hz mono)',
-    ramEstimate: '~48 KB',
-    optimizationNote: 'Procedural 16-bit PCM SFX baked once; zero MP3/OGG asset bloat inside APK.',
+    subsystem: 'Offline 8-Bit Audio',
+    implementation: 'Single AudioTrack MODE_STREAM (8-bit, 8 kHz)',
+    ramEstimate: '~8 KB',
+    optimizationNote: 'Procedural 8-bit ByteArray SFX + single scratch buffer; zero MP3/OGG asset bloat inside APK.',
   },
   {
     subsystem: 'Engine & UI Dependencies',
@@ -77,13 +77,18 @@ export const MILESTONE_ITEMS: MilestoneItem[] = [
     details: 'Computes globalBrightness (0.36..1.0) and a flat ARGB tint overlay across Dawn, Day, Dusk, and Night with zero GPU shader cost.',
   },
   {
-    requirement: 'Inventory, Weapon & Potion',
-    modulePath: 'systems/ItemManager.kt · systems/InventoryManager.kt',
-    details: '16-slot inventory + 4 equipment slots supporting Iron Sword (+5 ATK), Healing Potion (+35 HP), Herbal Bread, Slime Gel, and Leather Armor.',
+    requirement: 'Inventory Grid XML & Save Integration',
+    modulePath: 'systems/InventoryManager.kt · res/layout/layout_inventory_grid.xml',
+    details: '16-slot (4x4) native GridLayout + equipment panel bound via InventoryOverlayController and serialized via SaveManager JSON.',
   },
   {
-    requirement: 'Offline Save / Load & Touch Controls',
-    modulePath: 'systems/SaveManager.kt · ui/TouchControls.kt',
-    details: 'Atomic JSON saves to internal filesDir (New Game, Continue, Save, Load) plus virtual joystick and scalable/translucent thumb buttons.',
+    requirement: '8-Bit Procedural AudioTrack SFX',
+    modulePath: 'systems/AudioManager.kt',
+    details: 'Synthesizes unsigned 8-bit PCM sound effects (< 8 KB RAM) through a single reusable MODE_STREAM AudioTrack.',
+  },
+  {
+    requirement: 'Signed APK Build Workflow',
+    modulePath: '.github/workflows/build-apk.yml · keystore/generate-keystore.sh',
+    details: 'Automated Debug + Keystore-signed Release APK workflow skipping unit tests and lint blockers.',
   },
 ];

@@ -88,23 +88,8 @@ class SaveManager(private val context: Context) {
             }
             root.put("player", pObj)
 
-            // Equipment & inventory
-            val eqObj = JSONObject().apply {
-                put("weapon", inventory.equippedWeaponId ?: JSONObject.NULL)
-                put("armor", inventory.equippedArmorId ?: JSONObject.NULL)
-                put("helmet", inventory.equippedHelmetId ?: JSONObject.NULL)
-                put("accessory", inventory.equippedAccessoryId ?: JSONObject.NULL)
-            }
-            root.put("equipment", eqObj)
-
-            val invArr = JSONArray()
-            for (slot in inventory.slots) {
-                invArr.put(JSONObject().apply {
-                    put("id", slot.itemId)
-                    put("qty", slot.quantity)
-                })
-            }
-            root.put("inventory", invArr)
+            // Equipment & inventory (delegated to InventoryManager)
+            inventory.writeToJson(root)
 
             // Quests
             val qArr = JSONArray()
@@ -166,22 +151,8 @@ class SaveManager(private val context: Context) {
             player.facing = pObj.optInt("facing", 0)
             player.isDead = false
 
-            // Equipment & inventory
-            inventory.slots.clear()
-            val eqObj = root.optJSONObject("equipment")
-            inventory.equippedWeaponId = eqObj?.optString("weapon")?.takeIf { it.isNotEmpty() && it != "null" }
-            inventory.equippedArmorId = eqObj?.optString("armor")?.takeIf { it.isNotEmpty() && it != "null" }
-            inventory.equippedHelmetId = eqObj?.optString("helmet")?.takeIf { it.isNotEmpty() && it != "null" }
-            inventory.equippedAccessoryId = eqObj?.optString("accessory")?.takeIf { it.isNotEmpty() && it != "null" }
-
-            val invArr = root.optJSONArray("inventory")
-            if (invArr != null) {
-                for (i in 0 until invArr.length()) {
-                    val obj = invArr.getJSONObject(i)
-                    inventory.addItem(obj.getString("id"), obj.optInt("qty", 1))
-                }
-            }
-            inventory.recalculateBonuses(player)
+            // Equipment & inventory (delegated to InventoryManager)
+            inventory.readFromJson(root, player)
 
             // Quests
             quests.resetQuests()

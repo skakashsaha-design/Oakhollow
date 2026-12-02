@@ -75,11 +75,41 @@ class GameManager(context: Context) {
     private var toastMessage: String? = null
     private var toastTimer: Float = 0f
 
+    var onInventoryVisibilityChanged: ((Boolean) -> Unit)? = null
+
     private val drawPaint = Paint().apply { isFilterBitmap = false }
     private val nightOverlayPaint = Paint()
 
     init {
         startNewGame(stayOnTitle = true)
+    }
+
+    fun getPlayer(): Player = player
+    fun getInventory(): InventoryManager = inventoryManager
+    fun getSpriteAtlas(): SpriteAtlas = spriteAtlas
+    fun isInventoryOpen(): Boolean = screenState == ScreenState.INVENTORY
+    fun playUiClickSfx() = audioManager.playSfx(AudioManager.SFX_UI)
+
+    fun useOrEquipInventorySlot(index: Int) {
+        showToast(inventoryManager.useOrEquipSlot(index, player))
+    }
+
+    fun dropInventorySlot(index: Int) {
+        showToast(inventoryManager.dropSlot(index))
+    }
+
+    fun unequipGearSlot(slot: EquipSlot) {
+        showToast(inventoryManager.unequipSlot(slot, player))
+    }
+
+    fun closeInventoryOverlay(saveNow: Boolean = true) {
+        if (saveNow) {
+            saveManager.saveGame(player, inventoryManager, questManager, world, timeManager.elapsedSeconds)
+        }
+        onInventoryVisibilityChanged?.invoke(false)
+        if (screenState == ScreenState.INVENTORY) {
+            screenState = ScreenState.PLAYING
+        }
     }
 
     fun onViewportReady(w: Int, h: Int) {
@@ -350,6 +380,7 @@ class GameManager(context: Context) {
                     audioManager.playSfx(AudioManager.SFX_UI)
                     touchControls.resetStick()
                     screenState = ScreenState.INVENTORY
+                    onInventoryVisibilityChanged?.invoke(true)
                 }
                 HudAction.QUESTS -> {
                     audioManager.playSfx(AudioManager.SFX_UI)
@@ -568,7 +599,11 @@ class GameManager(context: Context) {
                     touchControls.render(canvas, settings, canInteractNow(), potCount)
                 }
             }
-            ScreenState.INVENTORY -> uiManager.renderInventoryModal(canvas, spriteAtlas, player, inventoryManager)
+            ScreenState.INVENTORY -> {
+                if (onInventoryVisibilityChanged == null) {
+                    uiManager.renderInventoryModal(canvas, spriteAtlas, player, inventoryManager)
+                }
+            }
             ScreenState.QUESTS -> uiManager.renderQuestsModal(canvas, questManager)
             ScreenState.MAP -> mapManager.renderMapOverlay(canvas, world, player, guardAlden, questManager)
             ScreenState.PAUSE -> uiManager.renderPauseModal(canvas)

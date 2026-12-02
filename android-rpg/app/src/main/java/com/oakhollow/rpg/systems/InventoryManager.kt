@@ -2,6 +2,8 @@ package com.oakhollow.rpg.systems
 
 import com.oakhollow.rpg.core.GameConfig
 import com.oakhollow.rpg.entities.Player
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class InventorySlot(
     val itemId: String,
@@ -9,15 +11,23 @@ data class InventorySlot(
 )
 
 /**
- * Manages a bounded 16-slot inventory and 4 equipment slots (Weapon, Armor, Helmet, Accessory).
+ * Manages the player's bounded 16-slot (4x4) inventory grid and 4 equipment slots
+ * (Weapon, Armor, Helmet, Accessory), with change notifications and JSON save integration.
  */
 class InventoryManager {
-    val slots = ArrayList<InventorySlot>(GameConfig.MAX_INVENTORY_SLOTS)
+
+    val maxSlots: Int = GameConfig.MAX_INVENTORY_SLOTS
+    val slots = ArrayList<InventorySlot>(maxSlots)
 
     var equippedWeaponId: String? = null
     var equippedArmorId: String? = null
     var equippedHelmetId: String? = null
     var equippedAccessoryId: String? = null
+
+    /**
+     * Optional listener notified whenever items or equipment change so UI & auto-save stay synced.
+     */
+    var onInventoryChanged: (() -> Unit)? = null
 
     fun resetStarterLoadout(player: Player) {
         slots.clear()
@@ -33,6 +43,16 @@ class InventoryManager {
         // Equip starter Iron Sword so Milestone 1 combat feels crisp right away
         equipFromInventory(0, player)
         recalculateBonuses(player)
+        onInventoryChanged?.invoke()
+    }
+
+    fun getSlot(index: Int): InventorySlot? {
+        return if (index in slots.indices) slots[index] else null
+    }
+
+    fun getItemDefAt(index: Int): ItemDef? {
+        val slot = getSlot(index) ?: return null
+        return ItemManager.get(slot.itemId)
     }
 
     fun addItem(itemId: String, qty: Int): Boolean {
@@ -43,23 +63,25 @@ class InventoryManager {
             for (slot in slots) {
                 if (slot.itemId == itemId) {
                     slot.quantity += qty
+                    onInventoryChanged?.invoke()
                     return true
                 }
             }
         }
 
-        if (slots.size >= GameConfig.MAX_INVENTORY_SLOTS) {
+        if (slots.size >= maxSlots) {
             return false
         }
         if (def.stackable) {
             slots.add(InventorySlot(itemId, qty))
         } else {
             var remaining = qty
-            while (remaining > 0 && slots.size < GameConfig.MAX_INVENTORY_SLOTS) {
+            while (remaining > 0 && slots.size < maxSlots) {
                 slots.add(InventorySlot(itemId, 1))
                 remaining--
             }
         }
+        onInventoryChanged?.invoke()
         return true
     }
 
@@ -76,6 +98,7 @@ class InventoryManager {
                 } else {
                     val healed = player.heal(def.healAmount)
                     consumeAt(index, 1)
+                    onInventoryChanged?.invoke()
                     "Used ${def.name} (+$healed HP)."
                 }
             }
@@ -94,20 +117,22 @@ class InventoryManager {
         consumeAt(index, 1)
 
         if (previouslyEquipped != null) {
-            addItem(previouslyEquipped, 1)
+            addItemInternal(previouslyEquipped, 1)
         }
         recalculateBonuses(player)
+        onInventoryChanged?.invoke()
         return "Equipped ${def.name}."
     }
 
     fun unequipSlot(targetSlot: EquipSlot, player: Player): String {
         val equippedId = getEquippedId(targetSlot) ?: return "Nothing equipped."
-        if (slots.size >= GameConfig.MAX_INVENTORY_SLOTS) {
+        if (slots.size >= maxSlots) {
             return "Inventory is full."
         }
         setEquippedId(targetSlot, null)
-        addItem(equippedId, 1)
+        addItemInternal(equippedId, 1)
         recalculateBonuses(player)
+        onInventoryChanged?.invoke()
         val name = ItemManager.get(equippedId)?.name ?: equippedId
         return "Unequipped $name."
     }
@@ -116,6 +141,7 @@ class InventoryManager {
         if (index !in slots.indices) return ""
         val removed = slots.removeAt(index)
         val name = ItemManager.get(removed.itemId)?.name ?: removed.itemId
+        onInventoryChanged?.invoke()
         return "Dropped $name."
     }
 
@@ -139,6 +165,30 @@ class InventoryManager {
             if (slot.itemId == itemId) total += slot.quantity
         }
         return total
+    }
+
+    private fun addItemInternal(itemId: String, qty: Int): Boolean {
+        val def = ItemManager.get(itemId) ?: return false
+        if (qty <= 0) return false
+        if (def.stackable) {
+            for (slot in slots) {
+                if (slot.itemId == itemId) {
+                    slot.quantity += qty
+                    return true
+                }
+            }
+        }
+        if (slots.size >= maxSlots) return false
+        if (def.stackable) {
+            slots.add(InventorySlot(itemId, qty))
+        } else {
+            var remaining = qty
+            while (remaining > 0 && slots.size < maxSlots) {
+                slots.add(InventorySlot(itemId, 1))
+                remaining--
+            }
+        }
+        return true
     }
 
     private fun consumeAt(index: Int, amount: Int) {
@@ -181,5 +231,49 @@ class InventoryManager {
         }
         player.bonusAttack = atk
         player.bonusDefense = def
+    }
+
+    /**
+     * Writes equipment and inventory grid state into the offline SaveManager JSON root.
+     */
+    fun writeToJson(root: JSONObject) {
+        val eqObj = JSONObject().apply {
+            put("weapon", equippedWeaponId ?: JSONObject.NULL)
+            put("armor", equippedArmorId ?: JSONObject.NULL)
+            put("helmet", equippedHelmetId ?: JSONObject.NULL)
+            put("accessory", equippedAccessoryId ?: JSONObject.NULL)
+        }
+        root.put("equipment", eqObj)
+
+        val invArr = JSONArray()
+        for (slot in slots) {
+            invArr.put(JSONObject().apply {
+                put("id", slot.itemId)
+                put("qty", slot.quantity)
+            })
+        }
+        root.put("inventory", invArr)
+    }
+
+    /**
+     * Restores equipment and inventory grid state from the offline SaveManager JSON root.
+     */
+    fun readFromJson(root: JSONObject, player: Player) {
+        slots.clear()
+        val eqObj = root.optJSONObject("equipment")
+        equippedWeaponId = eqObj?.optString("weapon")?.takeIf { it.isNotEmpty() && it != "null" }
+        equippedArmorId = eqObj?.optString("armor")?.takeIf { it.isNotEmpty() && it != "null" }
+        equippedHelmetId = eqObj?.optString("helmet")?.takeIf { it.isNotEmpty() && it != "null" }
+        equippedAccessoryId = eqObj?.optString("accessory")?.takeIf { it.isNotEmpty() && it != "null" }
+
+        val invArr = root.optJSONArray("inventory")
+        if (invArr != null) {
+            for (i in 0 until invArr.length()) {
+                val obj = invArr.getJSONObject(i)
+                addItemInternal(obj.getString("id"), obj.optInt("qty", 1))
+            }
+        }
+        recalculateBonuses(player)
+        onInventoryChanged?.invoke()
     }
 }

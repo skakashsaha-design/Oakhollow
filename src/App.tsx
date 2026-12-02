@@ -14,12 +14,15 @@ import {
 import { MEMORY_BUDGET_ROWS, MILESTONE_ITEMS } from './data/projectMeta';
 import { buildZipBlob } from './utils/zipBuilder';
 
-// Load all native Android project files generated under /android-rpg
-const rawProjectFiles = import.meta.glob('/android-rpg/**/*', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
+// Load all native Android project files generated under /android-rpg (including .github workflow)
+const rawProjectFiles = import.meta.glob(
+  ['/android-rpg/**/*', '/android-rpg/.github/**/*'],
+  {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }
+) as Record<string, string>;
 
 interface ProjectFile {
   path: string;
@@ -37,6 +40,9 @@ function categorizeFile(shortPath: string): string {
     shortPath.endsWith('.kts') ||
     shortPath.endsWith('.properties') ||
     shortPath.endsWith('.pro') ||
+    shortPath.endsWith('.sh') ||
+    shortPath.endsWith('.example') ||
+    shortPath.endsWith('.yml') ||
     shortPath === 'README.md'
   ) {
     return 'Gradle & Project';
@@ -393,10 +399,10 @@ export default function App() {
                   <span>Core Asset Footprint</span>
                 </div>
                 <div className="mt-2 text-lg font-semibold text-slate-100 font-mono tabular-nums">
-                  ~585 KB RAM
+                  ~545 KB RAM
                 </div>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  RGB_565 virtual framebuffer + single 256x256 pixel atlas + procedural PCM SFX keeps total memory lean on 1 GB phones.
+                  RGB_565 virtual framebuffer + single 256x256 pixel atlas + 8-bit procedural SFX keeps total memory lean on 1 GB phones.
                 </p>
               </div>
 
@@ -499,17 +505,14 @@ export default function App() {
                   Click <strong className="text-slate-100">Download Android Project (.zip)</strong> in the top bar and extract <code className="text-emerald-300">oakhollow-rpg/</code>.
                 </li>
                 <li>
-                  Open <strong className="text-slate-100">Android Studio</strong> (Hedgehog or newer) and choose <strong className="text-slate-100">Open</strong>, selecting the extracted <code className="text-emerald-300">oakhollow-rpg</code> directory.
+                  Generate your release keystore (<code className="text-emerald-300">app/oakhollow-release.jks</code>) and <code className="text-emerald-300">keystore.properties</code> using the included script, or push to GitHub to run <code className="text-emerald-300">.github/workflows/build-apk.yml</code> automatically.
                 </li>
                 <li>
-                  Wait for Gradle sync to resolve Android SDK 34 and Kotlin 1.9.24 (no third-party libraries are required).
-                </li>
-                <li>
-                  Connect an Android 8.1+ (API 27+) device or create a 1 GB RAM emulator profile, then select <strong className="text-slate-100">Build &gt; Build APK(s)</strong> or run:
+                  Build both Debug and Signed Release APKs locally without running unit tests or lint blockers:
                 </li>
               </ol>
               <pre className="p-3.5 rounded-md bg-[#0b0f14] border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
-                {`./gradlew assembleDebug\nadb install -r app/build/outputs/apk/debug/app-debug.apk`}
+                {`bash keystore/generate-keystore.sh\ngradle assembleDebug assembleRelease -x test -x lint --no-daemon\nadb install -r app/build/outputs/apk/debug/app-debug.apk`}
               </pre>
             </section>
 
