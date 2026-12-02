@@ -1,10 +1,9 @@
 package com.oakhollow.rpg.entities
 
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import com.oakhollow.rpg.core.GameConfig
+import com.oakhollow.rpg.graphics.Renderer3D
 import com.oakhollow.rpg.graphics.SpriteAtlas
+import kotlin.math.sin
 
 class LootDrop {
     var active: Boolean = false
@@ -14,8 +13,7 @@ class LootDrop {
     var itemId: String? = null
     var itemQuantity: Int = 0
     var lifeTimer: Float = 0f
-
-    private val dstRect = Rect()
+    private var bobPhase: Float = 0f
 
     fun spawn(wx: Float, wy: Float, gold: Int, dropItemId: String?, qty: Int) {
         active = true
@@ -25,22 +23,32 @@ class LootDrop {
         itemId = dropItemId
         itemQuantity = qty
         lifeTimer = 45f
+        bobPhase = 0f
     }
 
     fun update(dt: Float) {
         if (!active) return
         lifeTimer -= dt
+        bobPhase += dt * 4.5f
         if (lifeTimer <= 0f) {
             active = false
         }
     }
 
-    fun render(canvas: Canvas, atlas: SpriteAtlas, camX: Float, camY: Float, paint: Paint) {
+    fun pushToDepthQueue(renderer3D: Renderer3D, camX: Float, camY: Float) {
         if (!active) return
+        val bobY = sin(bobPhase.toDouble()).toFloat() * 1.5f
         val sx = (x - camX - 6f).toInt()
-        val sy = (y - camY - 6f).toInt()
-        dstRect.set(sx, sy, sx + 12, sy + 12)
-        canvas.drawBitmap(atlas.bitmap, atlas.getSourceRect(SpriteAtlas.LOOT_POUCH), dstRect, paint)
+        val sy = (y + bobY - camY - 6f).toInt()
+        renderer3D.pushSprite(
+            sortY = y + 2f,
+            spriteId = SpriteAtlas.LOOT_POUCH,
+            screenX = sx,
+            screenY = sy,
+            width = 12,
+            height = 12,
+            hasShadow = true
+        )
     }
 }
 
@@ -54,7 +62,6 @@ class LootPool {
                 return
             }
         }
-        // Overwrite oldest slot if full
         drops[0].spawn(wx, wy, gold, itemId, qty)
     }
 

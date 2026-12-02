@@ -19,9 +19,8 @@ import com.oakhollow.rpg.systems.EquipSlot
 import com.oakhollow.rpg.systems.ItemManager
 
 /**
- * Binds the native XML layout [R.layout.layout_inventory_grid] to [GameManager]'s
- * InventoryManager and SpriteAtlas. Pre-allocates all 16 cell views once at startup
- * so opening or updating the grid never leaks or allocates heavy bitmaps on 1 GB RAM phones.
+ * Binds [R.layout.layout_inventory_grid] to InventoryManager (4x4 grid + 4 gear slots).
+ * Pre-allocates all 16 cell views once at startup to eliminate GC allocations on 1 GB RAM devices.
  */
 class InventoryOverlayController(
     context: Context,
@@ -33,12 +32,16 @@ class InventoryOverlayController(
     private val statsText: TextView = rootView.findViewById(R.id.txt_inventory_stats)
     private val equippedWeaponText: TextView = rootView.findViewById(R.id.txt_equipped_weapon)
     private val equippedArmorText: TextView = rootView.findViewById(R.id.txt_equipped_armor)
+    private val equippedHelmetText: TextView = rootView.findViewById(R.id.txt_equipped_helmet)
+    private val equippedAccessoryText: TextView = rootView.findViewById(R.id.txt_equipped_accessory)
     private val selectedNameText: TextView = rootView.findViewById(R.id.txt_selected_item_name)
     private val selectedDescText: TextView = rootView.findViewById(R.id.txt_selected_item_desc)
     private val selectedValueText: TextView = rootView.findViewById(R.id.txt_selected_item_value)
 
     private val btnUnequipWeapon: Button = rootView.findViewById(R.id.btn_unequip_weapon)
     private val btnUnequipArmor: Button = rootView.findViewById(R.id.btn_unequip_armor)
+    private val btnUnequipHelmet: Button = rootView.findViewById(R.id.btn_unequip_helmet)
+    private val btnUnequipAccessory: Button = rootView.findViewById(R.id.btn_unequip_accessory)
     private val btnUse: Button = rootView.findViewById(R.id.btn_inventory_use)
     private val btnDrop: Button = rootView.findViewById(R.id.btn_inventory_drop)
     private val btnClose: Button = rootView.findViewById(R.id.btn_inventory_close)
@@ -47,8 +50,7 @@ class InventoryOverlayController(
     private val cellIcons = ArrayList<ImageView>(GameConfig.MAX_INVENTORY_SLOTS)
     private val cellCounts = ArrayList<TextView>(GameConfig.MAX_INVENTORY_SLOTS)
 
-    // Small cached 16x16 icon bitmaps keyed by spriteId (~1 KB each, created lazily once)
-    private val iconCache = HashMap<Int, Bitmap>(8)
+    private val iconCache = HashMap<Int, Bitmap>(18)
     private var selectedSlotIndex: Int = 0
 
     init {
@@ -70,7 +72,7 @@ class InventoryOverlayController(
                     setMargins(marginPx, marginPx, marginPx, marginPx)
                 }
                 layoutParams = params
-                setBackgroundColor(Color.parseColor("#22282C"))
+                setBackgroundColor(Color.parseColor("#1C242C"))
                 setOnClickListener {
                     selectedSlotIndex = i
                     gameManager.playUiClickSfx()
@@ -131,6 +133,16 @@ class InventoryOverlayController(
             gameManager.unequipGearSlot(EquipSlot.ARMOR)
             refresh()
         }
+        btnUnequipHelmet.setOnClickListener {
+            gameManager.playUiClickSfx()
+            gameManager.unequipGearSlot(EquipSlot.HELMET)
+            refresh()
+        }
+        btnUnequipAccessory.setOnClickListener {
+            gameManager.playUiClickSfx()
+            gameManager.unequipGearSlot(EquipSlot.ACCESSORY)
+            refresh()
+        }
     }
 
     fun setVisible(visible: Boolean) {
@@ -148,12 +160,12 @@ class InventoryOverlayController(
         val atlas = gameManager.getSpriteAtlas()
 
         statsText.text =
-            "${player.name} Lv.${player.level}  |  HP ${player.hp}/${player.maxHp}  |  ATK ${player.totalAttack}  |  DEF ${player.totalDefense}  |  ${player.gold}G"
+            "${player.name} Lv.${player.level} | HP ${player.hp}/${player.maxHp} | ATK ${player.totalAttack} | DEF ${player.totalDefense} | ${player.gold}G"
 
-        val wpnName = inventory.equippedWeaponId?.let { ItemManager.get(it)?.name } ?: "None"
-        val armName = inventory.equippedArmorId?.let { ItemManager.get(it)?.name } ?: "None"
-        equippedWeaponText.text = "Weapon: $wpnName"
-        equippedArmorText.text = "Armor: $armName"
+        equippedWeaponText.text = "Wpn: ${inventory.equippedWeaponId?.let { ItemManager.get(it)?.name } ?: "None"}"
+        equippedArmorText.text = "Arm: ${inventory.equippedArmorId?.let { ItemManager.get(it)?.name } ?: "None"}"
+        equippedHelmetText.text = "Helm: ${inventory.equippedHelmetId?.let { ItemManager.get(it)?.name } ?: "None"}"
+        equippedAccessoryText.text = "Acc: ${inventory.equippedAccessoryId?.let { ItemManager.get(it)?.name } ?: "None"}"
 
         for (i in 0 until GameConfig.MAX_INVENTORY_SLOTS) {
             val frame = cellFrames[i]
@@ -161,7 +173,7 @@ class InventoryOverlayController(
             val count = cellCounts[i]
 
             frame.setBackgroundColor(
-                if (i == selectedSlotIndex) Color.parseColor("#4D4226") else Color.parseColor("#22282C")
+                if (i == selectedSlotIndex) Color.parseColor("#4D4226") else Color.parseColor("#1C242C")
             )
 
             val slot = inventory.getSlot(i)

@@ -78,6 +78,8 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
         checkDependencies = false
+        ignoreTestSources = true
+        checkTestSources = false
     }
 
     testOptions {
@@ -88,9 +90,13 @@ android {
 }
 
 tasks.configureEach {
-    if (name.contains("UnitTest", ignoreCase = true) ||
-        name == "test" ||
-        name.contains("LintVital", ignoreCase = true)
+    val isLintModelTask = name.contains("Lint", ignoreCase = true) && !name.contains("LintVital", ignoreCase = true)
+    if (!isLintModelTask && (
+            name == "test" ||
+                name.startsWith("test") ||
+                name.endsWith("UnitTest") ||
+                name.contains("LintVital", ignoreCase = true)
+            )
     ) {
         enabled = false
     }

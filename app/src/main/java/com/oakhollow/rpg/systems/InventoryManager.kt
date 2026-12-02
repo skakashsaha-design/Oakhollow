@@ -11,8 +11,8 @@ data class InventorySlot(
 )
 
 /**
- * Manages the player's bounded 16-slot (4x4) inventory grid and 4 equipment slots
- * (Weapon, Armor, Helmet, Accessory), with change notifications and JSON save integration.
+ * Manages the player's bounded 16-slot (4x4) inventory grid, 4 equipment slots
+ * (Weapon, Armor, Helmet, Accessory), Shop Buy/Sell, and JSON save integration.
  */
 class InventoryManager {
 
@@ -24,9 +24,6 @@ class InventoryManager {
     var equippedHelmetId: String? = null
     var equippedAccessoryId: String? = null
 
-    /**
-     * Optional listener notified whenever items or equipment change so UI & auto-save stay synced.
-     */
     var onInventoryChanged: (() -> Unit)? = null
 
     fun resetStarterLoadout(player: Player) {
@@ -38,9 +35,8 @@ class InventoryManager {
 
         addItem(ItemManager.ID_IRON_SWORD, 1)
         addItem(ItemManager.ID_HEALING_POTION, 2)
-        addItem(ItemManager.ID_HERBAL_BREAD, 1)
+        addItem(ItemManager.ID_HERBAL_BREAD, 2)
 
-        // Equip starter Iron Sword so Milestone 1 combat feels crisp right away
         equipFromInventory(0, player)
         recalculateBonuses(player)
         onInventoryChanged?.invoke()
@@ -83,6 +79,30 @@ class InventoryManager {
         }
         onInventoryChanged?.invoke()
         return true
+    }
+
+    fun buyItem(itemId: String, player: Player): String {
+        val def = ItemManager.get(itemId) ?: return "Item unavailable."
+        if (player.gold < def.value) {
+            return "Need ${def.value}G (have ${player.gold}G)."
+        }
+        if (!addItem(itemId, 1)) {
+            return "Inventory is full!"
+        }
+        player.gold -= def.value
+        onInventoryChanged?.invoke()
+        return "Bought ${def.name} for ${def.value}G."
+    }
+
+    fun sellSlot(index: Int, player: Player): String {
+        if (index !in slots.indices) return "Select an item to sell."
+        val slot = slots[index]
+        val def = ItemManager.get(slot.itemId) ?: return ""
+        val sellPrice = (def.value / 2).coerceAtLeast(2)
+        consumeAt(index, 1)
+        player.gold += sellPrice
+        onInventoryChanged?.invoke()
+        return "Sold ${def.name} (+${sellPrice}G)."
     }
 
     fun useOrEquipSlot(index: Int, player: Player): String {
@@ -146,17 +166,29 @@ class InventoryManager {
     }
 
     fun useFirstPotion(player: Player): String {
-        for (i in slots.indices) {
-            if (slots[i].itemId == ItemManager.ID_HEALING_POTION) {
-                return useOrEquipSlot(i, player)
-            }
-        }
-        for (i in slots.indices) {
-            if (slots[i].itemId == ItemManager.ID_HERBAL_BREAD) {
-                return useOrEquipSlot(i, player)
+        val priority = arrayOf(
+            ItemManager.ID_HEALING_POTION,
+            ItemManager.ID_GREATER_ELIXIR,
+            ItemManager.ID_ROASTED_VENISON,
+            ItemManager.ID_HERBAL_BREAD
+        )
+        for (itemId in priority) {
+            for (i in slots.indices) {
+                if (slots[i].itemId == itemId) {
+                    return useOrEquipSlot(i, player)
+                }
             }
         }
         return "No healing items left."
+    }
+
+    fun countHealingItems(): Int {
+        var total = 0
+        for (slot in slots) {
+            val def = ItemManager.get(slot.itemId)
+            if (def != null && def.healAmount > 0) total += slot.quantity
+        }
+        return total
     }
 
     fun countItem(itemId: String): Int {
@@ -233,9 +265,6 @@ class InventoryManager {
         player.bonusDefense = def
     }
 
-    /**
-     * Writes equipment and inventory grid state into the offline SaveManager JSON root.
-     */
     fun writeToJson(root: JSONObject) {
         val eqObj = JSONObject().apply {
             put("weapon", equippedWeaponId ?: JSONObject.NULL)
@@ -255,9 +284,6 @@ class InventoryManager {
         root.put("inventory", invArr)
     }
 
-    /**
-     * Restores equipment and inventory grid state from the offline SaveManager JSON root.
-     */
     fun readFromJson(root: JSONObject, player: Player) {
         slots.clear()
         val eqObj = root.optJSONObject("equipment")

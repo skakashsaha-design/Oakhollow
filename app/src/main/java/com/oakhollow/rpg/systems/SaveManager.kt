@@ -13,10 +13,12 @@ data class GameSettings(
     var sfxVolume: Float = 0.75f,
     var muted: Boolean = false,
     var controlScale: Float = 1.0f,
-    var controlOpacity: Float = 0.72f,
+    var controlOpacity: Float = 0.78f,
     var leftHandedLayout: Boolean = false,
+    var useDpadControls: Boolean = true,
     var targetFps: Int = 30,
     var pixelCrisp: Boolean = true,
+    var enable3DDepth: Boolean = true,
     var dayNightTintEnabled: Boolean = true,
     var showDamageNumbers: Boolean = true
 )
@@ -41,15 +43,16 @@ class SaveManager(private val context: Context) {
                 put("controlScale", settings.controlScale.toDouble())
                 put("controlOpacity", settings.controlOpacity.toDouble())
                 put("leftHandedLayout", settings.leftHandedLayout)
+                put("useDpadControls", settings.useDpadControls)
                 put("targetFps", settings.targetFps)
                 put("pixelCrisp", settings.pixelCrisp)
+                put("enable3DDepth", settings.enable3DDepth)
                 put("dayNightTintEnabled", settings.dayNightTintEnabled)
                 put("showDamageNumbers", settings.showDamageNumbers)
             }
             keyMapper?.writeToJson(json)
             writeAtomic(settingsFile(), json.toString())
         } catch (_: Exception) {
-            // Keep game stable if storage is temporarily full
         }
     }
 
@@ -66,10 +69,12 @@ class SaveManager(private val context: Context) {
                 sfxVolume = json.optDouble("sfxVolume", 0.75).toFloat().coerceIn(0f, 1f),
                 muted = json.optBoolean("muted", false),
                 controlScale = json.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.20f),
-                controlOpacity = json.optDouble("controlOpacity", 0.72).toFloat().coerceIn(0.35f, 1.0f),
+                controlOpacity = json.optDouble("controlOpacity", 0.78).toFloat().coerceIn(0.35f, 1.0f),
                 leftHandedLayout = json.optBoolean("leftHandedLayout", false),
+                useDpadControls = json.optBoolean("useDpadControls", true),
                 targetFps = validFps,
                 pixelCrisp = json.optBoolean("pixelCrisp", true),
+                enable3DDepth = json.optBoolean("enable3DDepth", true),
                 dayNightTintEnabled = json.optBoolean("dayNightTintEnabled", true),
                 showDamageNumbers = json.optBoolean("showDamageNumbers", true)
             )
@@ -88,7 +93,6 @@ class SaveManager(private val context: Context) {
         return try {
             val root = JSONObject()
 
-            // Player state
             val pObj = JSONObject().apply {
                 put("name", player.name)
                 put("x", player.x.toDouble())
@@ -107,10 +111,8 @@ class SaveManager(private val context: Context) {
             }
             root.put("player", pObj)
 
-            // Equipment & inventory (delegated to InventoryManager)
             inventory.writeToJson(root)
 
-            // Quests
             val qArr = JSONArray()
             for (q in quests.quests) {
                 qArr.put(JSONObject().apply {
@@ -121,7 +123,6 @@ class SaveManager(private val context: Context) {
             }
             root.put("quests", qArr)
 
-            // World progress
             val areasArr = JSONArray()
             for (area in world.discoveredAreas) {
                 areasArr.put(area)
@@ -160,20 +161,18 @@ class SaveManager(private val context: Context) {
             player.level = pObj.optInt("level", 1)
             player.xp = pObj.optInt("xp", 0)
             player.xpToNextLevel = pObj.optInt("xpToNext", 100)
-            player.gold = pObj.optInt("gold", 15)
-            player.maxHp = pObj.optInt("maxHp", 100)
+            player.gold = pObj.optInt("gold", 35)
+            player.maxHp = pObj.optInt("maxHp", 110)
             player.hp = pObj.optInt("hp", player.maxHp).coerceIn(1, player.maxHp)
             player.maxStamina = pObj.optDouble("maxStamina", 100.0).toFloat()
             player.stamina = pObj.optDouble("stamina", 100.0).toFloat()
-            player.baseAttack = pObj.optInt("baseAttack", 6)
+            player.baseAttack = pObj.optInt("baseAttack", 7)
             player.baseDefense = pObj.optInt("baseDefense", 2)
             player.facing = pObj.optInt("facing", 0)
             player.isDead = false
 
-            // Equipment & inventory (delegated to InventoryManager)
             inventory.readFromJson(root, player)
 
-            // Quests
             quests.resetQuests()
             val qArr = root.optJSONArray("quests")
             if (qArr != null) {
@@ -191,7 +190,6 @@ class SaveManager(private val context: Context) {
                 }
             }
 
-            // World discovery & chests
             world.discoveredAreas.clear()
             world.discoveredAreas.add("Oakhollow Village")
             val areasArr = root.optJSONArray("discoveredAreas")
@@ -207,7 +205,7 @@ class SaveManager(private val context: Context) {
                 }
             }
 
-            root.optDouble("dayTimeSeconds", 40.0).toFloat()
+            root.optDouble("dayTimeSeconds", 45.0).toFloat()
         } catch (_: Exception) {
             null
         }

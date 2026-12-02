@@ -3,7 +3,7 @@
     android:id="@+id/inventory_overlay_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#D90E1316"
+    android:background="#D90B1015"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center"
@@ -11,11 +11,11 @@
     android:padding="12dp"
     android:visibility="gone">
 
-    <!-- Landscape Inventory Dialog Panel (non-overlapping 2-column layout) -->
+    <!-- Landscape Inventory & 4-Slot Equipment Panel -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FF151B1F"
+        android:background="#FF121820"
         android:orientation="vertical"
         android:padding="10dp">
 
@@ -31,8 +31,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="INVENTORY &amp; EQUIPMENT"
-                android:textColor="#ECE4CC"
+                android:text="HERO GEAR &amp; INVENTORY"
+                android:textColor="#F0DEAA"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -40,7 +40,7 @@
                 android:id="@+id/btn_inventory_close"
                 android:layout_width="wrap_content"
                 android:layout_height="32dp"
-                android:background="#FF2E3836"
+                android:background="#FF2D3942"
                 android:minWidth="68dp"
                 android:paddingLeft="12dp"
                 android:paddingRight="12dp"
@@ -50,25 +50,23 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Two-Column Landscape Split: 4x4 Item Grid (Left) + Scroll-safe Inspector (Right) -->
+        <!-- Two-Column Landscape Split: 4x4 Item Grid (Left) + Scroll-safe Gear & Inspector (Right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <!-- Left Column: 4x4 Inventory Grid -->
             <GridLayout
                 android:id="@+id/inventory_grid_container"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_vertical"
-                android:background="#FF101518"
+                android:background="#FF0C1116"
                 android:columnCount="4"
                 android:padding="4dp"
                 android:rowCount="4" />
 
-            <!-- Right Column: Player Stats, Equipment, Item Inspector & Actions -->
             <ScrollView
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -85,53 +83,53 @@
                         android:id="@+id/txt_inventory_stats"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Rowan Lv.1  |  HP 100/100  |  ATK 11  |  DEF 2  |  15G"
-                        android:textColor="#DCE2DC"
+                        android:text="Rowan Lv.1 | HP 110/110 | ATK 12 | DEF 2 | 35G"
+                        android:textColor="#DCE4E8"
                         android:textSize="12sp" />
 
+                    <!-- Equipment Row 1: Weapon & Armor -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:paddingTop="6dp"
-                        android:paddingBottom="6dp">
+                        android:paddingTop="5dp">
 
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:background="#FF20272B"
+                            android:background="#FF1A232C"
                             android:orientation="vertical"
-                            android:padding="6dp">
+                            android:padding="5dp">
 
                             <TextView
                                 android:id="@+id/txt_equipped_weapon"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Weapon: Iron Sword"
+                                android:text="Weapon: None"
                                 android:textColor="#E2D8B8"
                                 android:textSize="11sp" />
 
                             <Button
                                 android:id="@+id/btn_unequip_weapon"
                                 android:layout_width="match_parent"
-                                android:layout_height="28dp"
-                                android:layout_marginTop="4dp"
-                                android:background="#FF2E3836"
+                                android:layout_height="26dp"
+                                android:layout_marginTop="3dp"
+                                android:background="#FF2D3942"
                                 android:text="Unequip"
                                 android:textAllCaps="false"
                                 android:textColor="#D4DCD8"
-                                android:textSize="11sp" />
+                                android:textSize="10sp" />
                         </LinearLayout>
 
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginLeft="8dp"
+                            android:layout_marginLeft="6dp"
                             android:layout_weight="1"
-                            android:background="#FF20272B"
+                            android:background="#FF1A232C"
                             android:orientation="vertical"
-                            android:padding="6dp">
+                            android:padding="5dp">
 
                             <TextView
                                 android:id="@+id/txt_equipped_armor"
@@ -144,13 +142,79 @@
                             <Button
                                 android:id="@+id/btn_unequip_armor"
                                 android:layout_width="match_parent"
-                                android:layout_height="28dp"
-                                android:layout_marginTop="4dp"
-                                android:background="#FF2E3836"
+                                android:layout_height="26dp"
+                                android:layout_marginTop="3dp"
+                                android:background="#FF2D3942"
                                 android:text="Unequip"
                                 android:textAllCaps="false"
                                 android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Equipment Row 2: Helmet & Accessory -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingTop="5dp"
+                        android:paddingBottom="5dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="#FF1A232C"
+                            android:orientation="vertical"
+                            android:padding="5dp">
+
+                            <TextView
+                                android:id="@+id/txt_equipped_helmet"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Helmet: None"
+                                android:textColor="#E2D8B8"
                                 android:textSize="11sp" />
+
+                            <Button
+                                android:id="@+id/btn_unequip_helmet"
+                                android:layout_width="match_parent"
+                                android:layout_height="26dp"
+                                android:layout_marginTop="3dp"
+                                android:background="#FF2D3942"
+                                android:text="Unequip"
+                                android:textAllCaps="false"
+                                android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:layout_weight="1"
+                            android:background="#FF1A232C"
+                            android:orientation="vertical"
+                            android:padding="5dp">
+
+                            <TextView
+                                android:id="@+id/txt_equipped_accessory"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Accessory: None"
+                                android:textColor="#E2D8B8"
+                                android:textSize="11sp" />
+
+                            <Button
+                                android:id="@+id/btn_unequip_accessory"
+                                android:layout_width="match_parent"
+                                android:layout_height="26dp"
+                                android:layout_marginTop="3dp"
+                                android:background="#FF2D3942"
+                                android:text="Unequip"
+                                android:textAllCaps="false"
+                                android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -158,16 +222,16 @@
                         android:layout_width="match_parent"
                         android:layout_height="0dp"
                         android:layout_weight="1"
-                        android:background="#FF20272B"
+                        android:background="#FF1A232C"
                         android:orientation="vertical"
-                        android:padding="8dp">
+                        android:padding="7dp">
 
                         <TextView
                             android:id="@+id/txt_selected_item_name"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="Select an item"
-                            android:textColor="#ECE4CC"
+                            android:textColor="#F0DEAA"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
@@ -175,10 +239,10 @@
                             android:id="@+id/txt_selected_item_desc"
                             android:layout_width="match_parent"
                             android:layout_height="0dp"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="3dp"
                             android:layout_weight="1"
                             android:text="Tap a slot in the 4x4 grid to inspect, equip, use, or drop."
-                            android:textColor="#AAB4AE"
+                            android:textColor="#AAB6C0"
                             android:textSize="11sp" />
 
                         <TextView
@@ -186,7 +250,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text=""
-                            android:textColor="#D8C074"
+                            android:textColor="#F2CE5C"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -194,14 +258,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:paddingTop="6dp">
+                        android:paddingTop="5dp">
 
                         <Button
                             android:id="@+id/btn_inventory_use"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="32dp"
                             android:layout_weight="1"
-                            android:background="#FF587648"
+                            android:background="#FF407248"
                             android:text="Use / Equip"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
@@ -211,10 +275,10 @@
                         <Button
                             android:id="@+id/btn_inventory_drop"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="32dp"
                             android:layout_marginLeft="8dp"
                             android:layout_weight="1"
-                            android:background="#FF4A3030"
+                            android:background="#FF583234"
                             android:text="Drop Item"
                             android:textAllCaps="false"
                             android:textColor="#ECE8DC"

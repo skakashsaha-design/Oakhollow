@@ -23,6 +23,8 @@ enum class QuestStatus {
 
 data class QuestState(
     val id: String,
+    val giverNpcId: String,
+    val giverName: String,
     val title: String,
     val description: String,
     val category: QuestCategory,
@@ -37,16 +39,19 @@ data class QuestState(
 )
 
 /**
- * Manages active, available, and completed quests.
- * Milestone 1 includes "Trouble in the Forest" given by Guard Alden.
+ * Multi-region Quest system with 4 quests across Oakhollow Village,
+ * Sunlit Fields, Whispering Woods, Bandit Camp, Sunken Ruins, and Thornbrook Outpost.
  */
 class QuestManager {
 
     companion object {
-        const val QUEST_TROUBLE_IN_FOREST = "trouble_in_the_forest"
+        const val QUEST_TROUBLE_IN_FOREST = "trouble_in_forest"
+        const val QUEST_WOLVES_ON_ROAD = "wolves_on_road"
+        const val QUEST_BANDIT_MENACE = "bandit_menace"
+        const val QUEST_ECHOES_IN_RUINS = "echoes_in_ruins"
     }
 
-    val quests = ArrayList<QuestState>(4)
+    val quests = ArrayList<QuestState>(6)
 
     init {
         resetQuests()
@@ -57,8 +62,10 @@ class QuestManager {
         quests.add(
             QuestState(
                 id = QUEST_TROUBLE_IN_FOREST,
+                giverNpcId = "guard_alden",
+                giverName = "Guard Alden",
                 title = "Trouble in the Forest",
-                description = "Guard Alden needs help clearing Forest Slimes in Whispering Woods north of the village. Return to Alden once 5 are defeated.",
+                description = "Defeat 5 Forest Slimes north of Oakhollow Gate, then return to Guard Alden.",
                 category = QuestCategory.MAIN,
                 type = QuestType.KILL,
                 targetKey = "SLIME",
@@ -66,6 +73,54 @@ class QuestManager {
                 rewardXp = 100,
                 rewardGold = 50,
                 rewardItemId = ItemManager.ID_LEATHER_ARMOR
+            )
+        )
+        quests.add(
+            QuestState(
+                id = QUEST_WOLVES_ON_ROAD,
+                giverNpcId = "farmer_owen",
+                giverName = "Farmer Owen",
+                title = "Wolves on the Road",
+                description = "Drive off 4 Timber Wolves roaming north and east of the fields.",
+                category = QuestCategory.SIDE,
+                type = QuestType.KILL,
+                targetKey = "WOLF",
+                targetCount = 4,
+                rewardXp = 140,
+                rewardGold = 70,
+                rewardItemId = ItemManager.ID_ROASTED_VENISON
+            )
+        )
+        quests.add(
+            QuestState(
+                id = QUEST_BANDIT_MENACE,
+                giverNpcId = "blacksmith_toren",
+                giverName = "Blacksmith Toren",
+                title = "Ironjaw Bandit Menace",
+                description = "Defeat 4 Ironjaw Bandits in the southeastern camp across Silverstream Bridge.",
+                category = QuestCategory.MAIN,
+                type = QuestType.KILL,
+                targetKey = "BANDIT",
+                targetCount = 4,
+                rewardXp = 210,
+                rewardGold = 120,
+                rewardItemId = ItemManager.ID_IRON_HELM
+            )
+        )
+        quests.add(
+            QuestState(
+                id = QUEST_ECHOES_IN_RUINS,
+                giverNpcId = "elder_mara",
+                giverName = "Elder Mara",
+                title = "Echoes in Sunken Ruins",
+                description = "Purge 4 Ruin Skeletons haunting Sunken Ruins south of Thornbrook Outpost.",
+                category = QuestCategory.MAIN,
+                type = QuestType.KILL,
+                targetKey = "SKELETON",
+                targetCount = 4,
+                rewardXp = 280,
+                rewardGold = 180,
+                rewardItemId = ItemManager.ID_RUNED_BLADE
             )
         )
     }
@@ -77,13 +132,23 @@ class QuestManager {
         return null
     }
 
+    fun getQuestForNpc(npcId: String): QuestState? {
+        for (q in quests) {
+            if (q.giverNpcId == npcId) return q
+        }
+        return null
+    }
+
     fun getPrimaryTrackedQuest(): QuestState? {
         for (q in quests) {
-            if (q.status == QuestStatus.ACTIVE || q.status == QuestStatus.READY_TO_TURN_IN) {
+            if (q.status == QuestStatus.READY_TO_TURN_IN || q.status == QuestStatus.ACTIVE) {
                 return q
             }
         }
-        return getQuest(QUEST_TROUBLE_IN_FOREST)
+        for (q in quests) {
+            if (q.status == QuestStatus.AVAILABLE) return q
+        }
+        return quests.firstOrNull()
     }
 
     fun acceptQuest(id: String): Boolean {
