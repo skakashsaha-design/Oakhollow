@@ -1,8 +1,22 @@
-node_modules/
+# Gradle & Android Build Outputs
+.gradle/
 build/
-dist/
-coverage/
+app/build/
+dist-apk/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local IDE / SDK / Keystore Secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+.idea/
+*.iml
+.cxx/
+
+# OS & Logs
 .DS_Store
 *.log
-.env*
-!.env.example

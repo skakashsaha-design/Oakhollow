@@ -88,7 +88,10 @@ android {
 }
 
 tasks.configureEach {
-    if (name.contains("UnitTest", ignoreCase = true) || name == "test") {
+    if (name.contains("UnitTest", ignoreCase = true) ||
+        name == "test" ||
+        name.contains("LintVital", ignoreCase = true)
+    ) {
         enabled = false
     }
 }

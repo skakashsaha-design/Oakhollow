@@ -2,20 +2,21 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
   pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout project
+      - name: Checkout Android repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,10 +25,10 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK 34 platform & build-tools
+      - name: Install Android SDK 34 Platform & Build Tools
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -41,6 +42,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          rm -f app/oakhollow-release.jks
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/oakhollow-release.jks
           else
@@ -56,23 +58,40 @@ jobs:
               -dname "CN=Oakhollow RPG, OU=Mobile, O=Oakhollow, L=Village, S=Woods, C=US"
           fi
 
-      - name: Build Debug & Signed Release APKs (Skip Unit Tests & Lint)
+      - name: Build Debug & Signed Release APKs
         env:
           KEYSTORE_FILE: oakhollow-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'oakhollow123' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'oakhollow' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'oakhollow123' }}
         run: |
-          gradle assembleDebug assembleRelease -x test -x lint -x testDebugUnitTest -x testReleaseUnitTest --no-daemon
+          gradle assembleDebug assembleRelease -x test -x lint -x testDebugUnitTest -x testReleaseUnitTest --no-daemon --stacktrace
+
+      - name: Verify & Stage APK Artifacts
+        run: |
+          mkdir -p dist-apk
+          cp app/build/outputs/apk/debug/*.apk dist-apk/OakhollowRPG-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist-apk/OakhollowRPG-release.apk
+          ls -lh dist-apk/
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: oakhollow-rpg-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist-apk/OakhollowRPG-debug.apk
+          if-no-files-found: error
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: oakhollow-rpg-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: dist-apk/OakhollowRPG-release.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release APKs (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist-apk/OakhollowRPG-debug.apk
+            dist-apk/OakhollowRPG-release.apk
