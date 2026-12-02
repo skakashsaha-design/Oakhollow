@@ -14,20 +14,22 @@ jobs:
 
     steps:
       - name: Checkout Android repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
-      - name: Install Android SDK 34 Platform & Build Tools
+      - name: Install Android SDK 34
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
+          yes | sdkmanager --licenses
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
       - name: Set up Gradle 8.7
@@ -42,7 +44,9 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          mkdir -p app
           rm -f app/oakhollow-release.jks
+
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/oakhollow-release.jks
           else
@@ -60,18 +64,26 @@ jobs:
 
       - name: Build Debug & Signed Release APKs
         env:
-          KEYSTORE_FILE: oakhollow-release.jks
+          KEYSTORE_FILE: app/oakhollow-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'oakhollow123' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'oakhollow' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'oakhollow123' }}
         run: |
-          gradle assembleDebug assembleRelease -x test -x lint -x testDebugUnitTest -x testReleaseUnitTest --no-daemon --stacktrace
+          gradle assembleDebug assembleRelease \
+            -x test -x lint \
+            -x testDebugUnitTest -x testReleaseUnitTest \
+            --no-daemon --stacktrace
 
       - name: Verify & Stage APK Artifacts
         run: |
           mkdir -p dist-apk
-          cp app/build/outputs/apk/debug/*.apk dist-apk/OakhollowRPG-debug.apk
-          cp app/build/outputs/apk/release/*.apk dist-apk/OakhollowRPG-release.apk
+
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          test -f app/build/outputs/apk/release/app-release.apk
+
+          cp app/build/outputs/apk/debug/app-debug.apk dist-apk/OakhollowRPG-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist-apk/OakhollowRPG-release.apk
+
           ls -lh dist-apk/
 
       - name: Upload Debug APK
@@ -88,7 +100,7 @@ jobs:
           path: dist-apk/OakhollowRPG-release.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release APKs (on v* tags)
+      - name: Publish GitHub Release APKs
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
