@@ -11,8 +11,9 @@ data class InventorySlot(
 )
 
 /**
- * Manages the player's bounded 16-slot (4x4) inventory grid, 4 equipment slots
- * (Weapon, Armor, Helmet, Accessory), Shop Buy/Sell, and JSON save integration.
+ * Manages the player's bounded 24-slot inventory grid, 6 equipment slots
+ * (Weapon, Shield, Armor, Helmet, Boots, Accessory), Shop Buy/Sell, Crafting consumption,
+ * and JSON save integration.
  */
 class InventoryManager {
 
@@ -20,8 +21,10 @@ class InventoryManager {
     val slots = ArrayList<InventorySlot>(maxSlots)
 
     var equippedWeaponId: String? = null
+    var equippedShieldId: String? = null
     var equippedArmorId: String? = null
     var equippedHelmetId: String? = null
+    var equippedBootsId: String? = null
     var equippedAccessoryId: String? = null
 
     var onInventoryChanged: (() -> Unit)? = null
@@ -29,13 +32,18 @@ class InventoryManager {
     fun resetStarterLoadout(player: Player) {
         slots.clear()
         equippedWeaponId = null
+        equippedShieldId = null
         equippedArmorId = null
         equippedHelmetId = null
+        equippedBootsId = null
         equippedAccessoryId = null
 
         addItem(ItemManager.ID_IRON_SWORD, 1)
-        addItem(ItemManager.ID_HEALING_POTION, 2)
+        addItem(ItemManager.ID_HUNTING_BOW, 1)
+        addItem(ItemManager.ID_WOOD_ARROWS, 12)
+        addItem(ItemManager.ID_HEALING_POTION, 3)
         addItem(ItemManager.ID_HERBAL_BREAD, 2)
+        addItem(ItemManager.ID_FISHING_ROD, 1)
 
         equipFromInventory(0, player)
         recalculateBonuses(player)
@@ -81,17 +89,41 @@ class InventoryManager {
         return true
     }
 
+    fun consumeItemById(itemId: String, qty: Int): Boolean {
+        if (qty <= 0) return true
+        if (countItem(itemId) < qty) return false
+        var remaining = qty
+        var i = 0
+        while (i < slots.size && remaining > 0) {
+            val s = slots[i]
+            if (s.itemId == itemId) {
+                val take = minOf(s.quantity, remaining)
+                s.quantity -= take
+                remaining -= take
+                if (s.quantity <= 0) {
+                    slots.removeAt(i)
+                    continue
+                }
+            }
+            i++
+        }
+        onInventoryChanged?.invoke()
+        return true
+    }
+
     fun buyItem(itemId: String, player: Player): String {
         val def = ItemManager.get(itemId) ?: return "Item unavailable."
         if (player.gold < def.value) {
             return "Need ${def.value}G (have ${player.gold}G)."
         }
-        if (!addItem(itemId, 1)) {
+        val addQty = if (def.type == ItemType.AMMO) 6 else 1
+        if (!addItem(itemId, addQty)) {
             return "Inventory is full!"
         }
         player.gold -= def.value
         onInventoryChanged?.invoke()
-        return "Bought ${def.name} for ${def.value}G."
+        val qtyTxt = if (addQty > 1) "${addQty}x " else ""
+        return "Bought $qtyTxt${def.name} for ${def.value}G."
     }
 
     fun sellSlot(index: Int, player: Player): String {
@@ -110,20 +142,36 @@ class InventoryManager {
         val slot = slots[index]
         val def = ItemManager.get(slot.itemId) ?: return ""
 
-        return when {
-            def.equipSlot != null -> equipFromInventory(index, player)
-            def.healAmount > 0 -> {
-                if (player.hp >= player.maxHp) {
-                    "Health is already full."
+        if (def.equipSlot != null) {
+            return equipFromInventory(index, player)
+        }
+
+        if (def.healAmount > 0 || def.manaRestore > 0) {
+            val needsHp = def.healAmount > 0 && player.hp < player.maxHp
+            val needsMana = def.manaRestore > 0 && player.mana < player.maxMana
+            val isCampfire = def.id == ItemManager.ID_CAMPFIRE_KIT && player.stamina < player.maxStamina
+            if (!needsHp && !needsMana && !isCampfire) {
+                return if (def.manaRestore > 0 && def.healAmount == 0) {
+                    "Mana is already full."
                 } else {
-                    val healed = player.heal(def.healAmount)
-                    consumeAt(index, 1)
-                    onInventoryChanged?.invoke()
-                    "Used ${def.name} (+$healed HP)."
+                    "Health & Mana are already full."
                 }
             }
-            else -> "${def.name}: ${def.description}"
+            val healed = if (def.healAmount > 0) player.heal(def.healAmount) else 0
+            val manaGained = if (def.manaRestore > 0) player.restoreMana(def.manaRestore) else 0
+            if (def.id == ItemManager.ID_CAMPFIRE_KIT) {
+                player.stamina = player.maxStamina
+            }
+            consumeAt(index, 1)
+            onInventoryChanged?.invoke()
+            val parts = ArrayList<String>(2)
+            if (healed > 0) parts.add("+$healed HP")
+            if (manaGained > 0) parts.add("+$manaGained Mana")
+            val detail = if (parts.isEmpty()) "Restored" else parts.joinToString(", ")
+            return "Used ${def.name} ($detail)."
         }
+
+        return "${def.name}: ${def.description}"
     }
 
     fun equipFromInventory(index: Int, player: Player): String {
@@ -169,7 +217,10 @@ class InventoryManager {
         val priority = arrayOf(
             ItemManager.ID_HEALING_POTION,
             ItemManager.ID_GREATER_ELIXIR,
+            ItemManager.ID_HEARTY_STEW,
+            ItemManager.ID_GOLDEN_KOI,
             ItemManager.ID_ROASTED_VENISON,
+            ItemManager.ID_GRILLED_TROUT,
             ItemManager.ID_HERBAL_BREAD
         )
         for (itemId in priority) {
@@ -198,6 +249,8 @@ class InventoryManager {
         }
         return total
     }
+
+    fun hasItem(itemId: String): Boolean = countItem(itemId) > 0
 
     private fun addItemInternal(itemId: String, qty: Int): Boolean {
         val def = ItemManager.get(itemId) ?: return false
@@ -234,16 +287,20 @@ class InventoryManager {
 
     fun getEquippedId(slot: EquipSlot): String? = when (slot) {
         EquipSlot.WEAPON -> equippedWeaponId
+        EquipSlot.SHIELD -> equippedShieldId
         EquipSlot.ARMOR -> equippedArmorId
         EquipSlot.HELMET -> equippedHelmetId
+        EquipSlot.BOOTS -> equippedBootsId
         EquipSlot.ACCESSORY -> equippedAccessoryId
     }
 
     private fun setEquippedId(slot: EquipSlot, itemId: String?) {
         when (slot) {
             EquipSlot.WEAPON -> equippedWeaponId = itemId
+            EquipSlot.SHIELD -> equippedShieldId = itemId
             EquipSlot.ARMOR -> equippedArmorId = itemId
             EquipSlot.HELMET -> equippedHelmetId = itemId
+            EquipSlot.BOOTS -> equippedBootsId = itemId
             EquipSlot.ACCESSORY -> equippedAccessoryId = itemId
         }
     }
@@ -251,25 +308,37 @@ class InventoryManager {
     fun recalculateBonuses(player: Player) {
         var atk = 0
         var def = 0
-        val equipped = arrayOf(equippedWeaponId, equippedArmorId, equippedHelmetId, equippedAccessoryId)
+        var spd = 0f
+        val equipped = arrayOf(
+            equippedWeaponId,
+            equippedShieldId,
+            equippedArmorId,
+            equippedHelmetId,
+            equippedBootsId,
+            equippedAccessoryId
+        )
         for (id in equipped) {
             if (id != null) {
                 val item = ItemManager.get(id)
                 if (item != null) {
                     atk += item.attackBonus
                     def += item.defenseBonus
+                    spd += item.speedBonus
                 }
             }
         }
         player.bonusAttack = atk
         player.bonusDefense = def
+        player.bonusSpeed = spd
     }
 
     fun writeToJson(root: JSONObject) {
         val eqObj = JSONObject().apply {
             put("weapon", equippedWeaponId ?: JSONObject.NULL)
+            put("shield", equippedShieldId ?: JSONObject.NULL)
             put("armor", equippedArmorId ?: JSONObject.NULL)
             put("helmet", equippedHelmetId ?: JSONObject.NULL)
+            put("boots", equippedBootsId ?: JSONObject.NULL)
             put("accessory", equippedAccessoryId ?: JSONObject.NULL)
         }
         root.put("equipment", eqObj)
@@ -288,8 +357,10 @@ class InventoryManager {
         slots.clear()
         val eqObj = root.optJSONObject("equipment")
         equippedWeaponId = eqObj?.optString("weapon")?.takeIf { it.isNotEmpty() && it != "null" }
+        equippedShieldId = eqObj?.optString("shield")?.takeIf { it.isNotEmpty() && it != "null" }
         equippedArmorId = eqObj?.optString("armor")?.takeIf { it.isNotEmpty() && it != "null" }
         equippedHelmetId = eqObj?.optString("helmet")?.takeIf { it.isNotEmpty() && it != "null" }
+        equippedBootsId = eqObj?.optString("boots")?.takeIf { it.isNotEmpty() && it != "null" }
         equippedAccessoryId = eqObj?.optString("accessory")?.takeIf { it.isNotEmpty() && it != "null" }
 
         val invArr = root.optJSONArray("inventory")

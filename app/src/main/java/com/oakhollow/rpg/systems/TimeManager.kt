@@ -14,31 +14,24 @@ enum class DayPhase(val label: String) {
 
 /**
  * Lightweight day/night cycle controller for Canvas rendering.
- * Updates a scalar [globalBrightness] (0.36f..1.0f) and pre-computed ARGB [overlayColor]
- * so the game simulates dawn, day, dusk, and night transitions without shaders or per-pixel lighting.
+ * Updates scalar [globalBrightness] (0.36f..1.0f), [overlayColor], and tracks elapsed days
+ * with [advanceHours] support for sleeping at Inns/Campfires.
  */
 class TimeManager {
 
     var elapsedSeconds: Float = 45f
         private set
 
-    /**
-     * Global scene brightness in [0.36f, 1.0f]:
-     * - 1.00f during full daylight
-     * - 0.36f at midnight
-     */
     var globalBrightness: Float = 1.0f
         private set
 
     var phase: DayPhase = DayPhase.DAY
         private set
 
-    /**
-     * Pre-computed ARGB overlay color derived from [globalBrightness] and [phase].
-     * Drawn once per frame with a single flat Canvas rect/color pass (zero shaders).
-     */
     var overlayColor: Int = Color.TRANSPARENT
         private set
+
+    var onDayRolledOver: (() -> Unit)? = null
 
     val isNight: Boolean
         get() = phase == DayPhase.NIGHT
@@ -61,8 +54,24 @@ class TimeManager {
         recalculateState()
     }
 
+    fun advanceHours(hours: Float) {
+        val addSec = (hours / 24f) * GameConfig.DAY_CYCLE_SECONDS
+        val sum = elapsedSeconds + addSec
+        if (sum >= GameConfig.DAY_CYCLE_SECONDS) {
+            onDayRolledOver?.invoke()
+        }
+        elapsedSeconds = sum % GameConfig.DAY_CYCLE_SECONDS
+        recalculateState()
+    }
+
     fun update(dt: Float) {
-        elapsedSeconds = (elapsedSeconds + dt) % GameConfig.DAY_CYCLE_SECONDS
+        val next = elapsedSeconds + dt
+        if (next >= GameConfig.DAY_CYCLE_SECONDS) {
+            elapsedSeconds = next % GameConfig.DAY_CYCLE_SECONDS
+            onDayRolledOver?.invoke()
+        } else {
+            elapsedSeconds = next
+        }
         recalculateState()
     }
 
@@ -79,11 +88,8 @@ class TimeManager {
         return "$hStr:$mStr"
     }
 
-    /**
-     * Applies the global brightness simulation onto the virtual Canvas using a single flat tint rect.
-     * Avoids ColorMatrixColorFilter or PorterDuff shaders to keep frame times fast on 1 GB RAM GPUs.
-     */
-    fun renderBrightnessOverlay(canvas: Canvas, paint: Paint) {
+    fun renderBrightnessOverlay(canvas: Canvas, paint: Paint, isInterior: Boolean = false) {
+        if (isInterior) return
         val alpha = Color.alpha(overlayColor)
         if (alpha <= 2) return
         paint.color = overlayColor
@@ -99,7 +105,6 @@ class TimeManager {
     private fun recalculateState() {
         val t = normalizedTime()
 
-        // 0.00..0.20 Night | 0.20..0.32 Dawn | 0.32..0.68 Day | 0.68..0.80 Dusk | 0.80..1.00 Night
         when {
             t < 0.20f -> {
                 phase = DayPhase.NIGHT

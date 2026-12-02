@@ -10,6 +10,8 @@ enum class MappedAction(val label: String, val defaultKeyCode: Int) {
     MOVE_RIGHT("Move Right", KeyEvent.KEYCODE_DPAD_RIGHT),
     ATTACK("Attack", KeyEvent.KEYCODE_BUTTON_A),
     INTERACT("Interact", KeyEvent.KEYCODE_BUTTON_X),
+    CAST_SPELL("Cast Spell", KeyEvent.KEYCODE_BUTTON_L2),
+    DODGE("Dodge Roll", KeyEvent.KEYCODE_BUTTON_R2),
     RUN("Sprint", KeyEvent.KEYCODE_BUTTON_L1),
     QUICK_POTION("Potion", KeyEvent.KEYCODE_BUTTON_Y),
     INVENTORY("Bag / Gear", KeyEvent.KEYCODE_BUTTON_B),
@@ -20,8 +22,7 @@ enum class MappedAction(val label: String, val defaultKeyCode: Int) {
 
 /**
  * Android-native hardware key & Bluetooth/USB Gamepad mapper.
- * Uses Android KeyEvent D-Pad / Controller bindings (no desktop PC defaults)
- * and supports analog gamepad thumbstick axes with zero heap allocations.
+ * Supports Attack, Interact, Magic Spell, Dodge Roll, Sprint, Inventory, Quests, Map, and Pause.
  */
 class KeyMapper {
 
@@ -54,7 +55,7 @@ class KeyMapper {
     }
 
     fun getKeyLabel(action: MappedAction): String {
-        if (awaitingRebind == action) return "[Press Android Key]"
+        if (awaitingRebind == action) return "[Press Key]"
         val code = bindings[action.ordinal]
         return when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> "D-PAD UP"
@@ -143,7 +144,6 @@ class KeyMapper {
         for (i in values.indices) {
             if (bindings[i] == keyCode) return values[i]
         }
-        // Secondary Android D-Pad Center convenience alias
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER -> MappedAction.INTERACT
             else -> null

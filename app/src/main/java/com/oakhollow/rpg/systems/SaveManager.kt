@@ -4,6 +4,7 @@ import android.content.Context
 import com.oakhollow.rpg.core.GameConfig
 import com.oakhollow.rpg.entities.Player
 import com.oakhollow.rpg.world.WorldManager
+import com.oakhollow.rpg.world.WorldZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,6 +18,7 @@ data class GameSettings(
     var leftHandedLayout: Boolean = false,
     var useDpadControls: Boolean = true,
     var targetFps: Int = 30,
+    var graphicsQuality: GraphicsQuality = GraphicsQuality.VERY_LOW,
     var pixelCrisp: Boolean = true,
     var enable3DDepth: Boolean = true,
     var dayNightTintEnabled: Boolean = true,
@@ -25,14 +27,21 @@ data class GameSettings(
 
 /**
  * Atomic offline JSON save/load manager using internal Android filesDir.
- * Zero network permissions or cloud dependencies.
+ * Preserves Player Mana/Skills/Mount, 24 Inventory & 6 Gear slots, 12 Quests,
+ * Fog-of-War explored chunks, Current Exterior/Interior Zone, Weather & Season Calendar.
  */
 class SaveManager(private val context: Context) {
 
     private fun saveFile(): File = File(context.filesDir, GameConfig.SAVE_FILE_NAME)
+    private fun legacySaveFile(): File = File(context.filesDir, GameConfig.LEGACY_SAVE_FILE_NAME)
     private fun settingsFile(): File = File(context.filesDir, GameConfig.SETTINGS_FILE_NAME)
 
-    fun hasSaveFile(): Boolean = saveFile().exists() && saveFile().length() > 10L
+    fun hasSaveFile(): Boolean {
+        val f = saveFile()
+        if (f.exists() && f.length() > 10L) return true
+        val old = legacySaveFile()
+        return old.exists() && old.length() > 10L
+    }
 
     fun saveSettings(settings: GameSettings, keyMapper: KeyMapper? = null) {
         try {
@@ -45,6 +54,7 @@ class SaveManager(private val context: Context) {
                 put("leftHandedLayout", settings.leftHandedLayout)
                 put("useDpadControls", settings.useDpadControls)
                 put("targetFps", settings.targetFps)
+                put("graphicsQuality", settings.graphicsQuality.name)
                 put("pixelCrisp", settings.pixelCrisp)
                 put("enable3DDepth", settings.enable3DDepth)
                 put("dayNightTintEnabled", settings.dayNightTintEnabled)
@@ -64,6 +74,11 @@ class SaveManager(private val context: Context) {
             keyMapper?.readFromJson(json)
             val fps = json.optInt("targetFps", 30)
             val validFps = if (fps == 45 || fps == 60) fps else 30
+            val quality = try {
+                GraphicsQuality.valueOf(json.optString("graphicsQuality", GraphicsQuality.VERY_LOW.name))
+            } catch (_: Exception) {
+                GraphicsQuality.VERY_LOW
+            }
             GameSettings(
                 musicVolume = json.optDouble("musicVolume", 0.50).toFloat().coerceIn(0f, 1f),
                 sfxVolume = json.optDouble("sfxVolume", 0.75).toFloat().coerceIn(0f, 1f),
@@ -73,6 +88,7 @@ class SaveManager(private val context: Context) {
                 leftHandedLayout = json.optBoolean("leftHandedLayout", false),
                 useDpadControls = json.optBoolean("useDpadControls", true),
                 targetFps = validFps,
+                graphicsQuality = quality,
                 pixelCrisp = json.optBoolean("pixelCrisp", true),
                 enable3DDepth = json.optBoolean("enable3DDepth", true),
                 dayNightTintEnabled = json.optBoolean("dayNightTintEnabled", true),
@@ -87,6 +103,8 @@ class SaveManager(private val context: Context) {
         player: Player,
         inventory: InventoryManager,
         quests: QuestManager,
+        skills: SkillManager,
+        weather: WeatherManager,
         world: WorldManager,
         dayTimeSeconds: Float
     ): Boolean {
@@ -101,17 +119,22 @@ class SaveManager(private val context: Context) {
                 put("xp", player.xp)
                 put("xpToNext", player.xpToNextLevel)
                 put("gold", player.gold)
-                put("maxHp", player.maxHp)
+                put("baseMaxHp", player.baseMaxHp)
                 put("hp", player.hp)
-                put("maxStamina", player.maxStamina.toDouble())
+                put("baseMaxMana", player.baseMaxMana)
+                put("mana", player.mana)
+                put("baseMaxStamina", player.baseMaxStamina.toDouble())
                 put("stamina", player.stamina.toDouble())
                 put("baseAttack", player.baseAttack)
                 put("baseDefense", player.baseDefense)
                 put("facing", player.facing)
+                put("mountOwned", player.mountOwned)
+                put("isSailing", player.isSailing)
             }
             root.put("player", pObj)
 
             inventory.writeToJson(root)
+            skills.writeToJson(root)
 
             val qArr = JSONArray()
             for (q in quests.quests) {
@@ -122,6 +145,7 @@ class SaveManager(private val context: Context) {
                 })
             }
             root.put("quests", qArr)
+            root.put("storyEndingShown", quests.storyEndingShown)
 
             val areasArr = JSONArray()
             for (area in world.discoveredAreas) {
@@ -129,12 +153,24 @@ class SaveManager(private val context: Context) {
             }
             root.put("discoveredAreas", areasArr)
 
+            val chunkStr = buildString(world.exploredChunks.size) {
+                for (b in world.exploredChunks) append(if (b) '1' else '0')
+            }
+            root.put("exploredChunks", chunkStr)
+            root.put("activeZone", world.activeZone.name)
+            root.put("returnExteriorX", world.returnExteriorX.toDouble())
+            root.put("returnExteriorY", world.returnExteriorY.toDouble())
+
             val openedChests = JSONArray()
             for (obj in world.interactables) {
-                if (obj.consumed) openedChests.put(obj.id)
+                if (obj.consumed && obj.cooldownTimer <= 0f) openedChests.put(obj.id)
             }
             root.put("openedChests", openedChests)
+
             root.put("dayTimeSeconds", dayTimeSeconds.toDouble())
+            root.put("weather", weather.currentWeather.name)
+            root.put("season", weather.currentSeason.name)
+            root.put("dayOfSeason", weather.dayOfSeason)
 
             writeAtomic(saveFile(), root.toString())
             true
@@ -147,33 +183,60 @@ class SaveManager(private val context: Context) {
         player: Player,
         inventory: InventoryManager,
         quests: QuestManager,
+        skills: SkillManager,
+        weather: WeatherManager,
         world: WorldManager
     ): Float? {
-        val f = saveFile()
+        val f = if (saveFile().exists()) saveFile() else legacySaveFile()
         if (!f.exists()) return null
 
         return try {
             val root = JSONObject(f.readText())
+            val isLegacy = !root.has("activeZone")
+
+            val zone = try {
+                WorldZoneId.valueOf(root.optString("activeZone", WorldZoneId.OVERWORLD.name))
+            } catch (_: Exception) {
+                WorldZoneId.OVERWORLD
+            }
+            val retX = root.optDouble("returnExteriorX", world.villageSpawnX.toDouble()).toFloat()
+            val retY = root.optDouble("returnExteriorY", world.villageSpawnY.toDouble()).toFloat()
+            world.loadSavedZoneState(zone, retX, retY)
+
             val pObj = root.getJSONObject("player")
             player.name = pObj.optString("name", "Rowan")
-            player.x = pObj.optDouble("x", world.villageSpawnX.toDouble()).toFloat()
-            player.y = pObj.optDouble("y", world.villageSpawnY.toDouble()).toFloat()
+            if (isLegacy) {
+                player.x = world.villageSpawnX
+                player.y = world.villageSpawnY
+            } else {
+                player.x = pObj.optDouble("x", world.villageSpawnX.toDouble()).toFloat()
+                player.y = pObj.optDouble("y", world.villageSpawnY.toDouble()).toFloat()
+            }
             player.level = pObj.optInt("level", 1)
             player.xp = pObj.optInt("xp", 0)
             player.xpToNextLevel = pObj.optInt("xpToNext", 100)
-            player.gold = pObj.optInt("gold", 35)
-            player.maxHp = pObj.optInt("maxHp", 110)
-            player.hp = pObj.optInt("hp", player.maxHp).coerceIn(1, player.maxHp)
-            player.maxStamina = pObj.optDouble("maxStamina", 100.0).toFloat()
-            player.stamina = pObj.optDouble("stamina", 100.0).toFloat()
+            player.gold = pObj.optInt("gold", 45)
+            player.baseMaxHp = pObj.optInt("baseMaxHp", pObj.optInt("maxHp", 115))
+            player.baseMaxMana = pObj.optInt("baseMaxMana", 60)
+            player.baseMaxStamina = pObj.optDouble("baseMaxStamina", pObj.optDouble("maxStamina", 100.0)).toFloat()
             player.baseAttack = pObj.optInt("baseAttack", 7)
             player.baseDefense = pObj.optInt("baseDefense", 2)
             player.facing = pObj.optInt("facing", 0)
+            player.mountOwned = pObj.optBoolean("mountOwned", false)
+            player.isSailing = pObj.optBoolean("isSailing", false)
+            player.isMounted = false
             player.isDead = false
 
+            skills.readFromJson(root)
             inventory.readFromJson(root, player)
+            player.syncSkills(skills)
+
+            player.hp = pObj.optInt("hp", player.maxHp).coerceIn(1, player.maxHp)
+            player.mana = pObj.optInt("mana", player.maxMana).coerceIn(0, player.maxMana)
+            player.stamina = pObj.optDouble("stamina", player.maxStamina.toDouble()).toFloat().coerceIn(0f, player.maxStamina)
 
             quests.resetQuests()
+            quests.storyEndingShown = root.optBoolean("storyEndingShown", false)
             val qArr = root.optJSONArray("quests")
             if (qArr != null) {
                 for (i in 0 until qArr.length()) {
@@ -198,12 +261,30 @@ class SaveManager(private val context: Context) {
                     world.discoveredAreas.add(areasArr.getString(i))
                 }
             }
+            val chunkStr = root.optString("exploredChunks", "")
+            for (i in world.exploredChunks.indices) {
+                world.exploredChunks[i] = i < chunkStr.length && chunkStr[i] == '1'
+            }
+            world.updateAreaDiscovery(player.x, player.y)
+
             val chestsArr = root.optJSONArray("openedChests")
             if (chestsArr != null) {
                 for (i in 0 until chestsArr.length()) {
                     world.markChestOpened(chestsArr.getString(i))
                 }
             }
+
+            weather.currentWeather = try {
+                WeatherType.valueOf(root.optString("weather", WeatherType.SUNNY.name))
+            } catch (_: Exception) {
+                WeatherType.SUNNY
+            }
+            weather.currentSeason = try {
+                Season.valueOf(root.optString("season", Season.SPRING.name))
+            } catch (_: Exception) {
+                Season.SPRING
+            }
+            weather.dayOfSeason = root.optInt("dayOfSeason", 1).coerceIn(1, 10)
 
             root.optDouble("dayTimeSeconds", 45.0).toFloat()
         } catch (_: Exception) {

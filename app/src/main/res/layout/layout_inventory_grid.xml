@@ -8,10 +8,10 @@
     android:focusable="true"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="12dp"
+    android:padding="10dp"
     android:visibility="gone">
 
-    <!-- Landscape Inventory & 4-Slot Equipment Panel -->
+    <!-- Landscape Inventory & 6-Slot Equipment Panel -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -31,7 +31,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="HERO GEAR &amp; INVENTORY"
+                android:text="HERO GEAR &amp; INVENTORY (24 SLOTS)"
                 android:textColor="#F0DEAA"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -50,22 +50,26 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Two-Column Landscape Split: 4x4 Item Grid (Left) + Scroll-safe Gear & Inspector (Right) -->
+        <!-- Two-Column Landscape Split: Scrollable 4x6 Grid (Left) + 6-Slot Gear & Inspector (Right) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <GridLayout
-                android:id="@+id/inventory_grid_container"
+            <ScrollView
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
+                android:layout_height="match_parent"
                 android:background="#FF0C1116"
-                android:columnCount="4"
-                android:padding="4dp"
-                android:rowCount="4" />
+                android:padding="4dp">
+
+                <GridLayout
+                    android:id="@+id/inventory_grid_container"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:columnCount="4"
+                    android:rowCount="6" />
+            </ScrollView>
 
             <ScrollView
                 android:layout_width="0dp"
@@ -83,16 +87,16 @@
                         android:id="@+id/txt_inventory_stats"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Rowan Lv.1 | HP 110/110 | ATK 12 | DEF 2 | 35G"
+                        android:text="Rowan Lv.1 | HP 115 | MP 60 | ATK 12 | DEF 2 | 45G"
                         android:textColor="#DCE4E8"
-                        android:textSize="12sp" />
+                        android:textSize="11sp" />
 
-                    <!-- Equipment Row 1: Weapon & Armor -->
+                    <!-- Equipment Row 1: Weapon & Shield -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:paddingTop="5dp">
+                        android:paddingTop="4dp">
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -100,21 +104,21 @@
                             android:layout_weight="1"
                             android:background="#FF1A232C"
                             android:orientation="vertical"
-                            android:padding="5dp">
+                            android:padding="4dp">
 
                             <TextView
                                 android:id="@+id/txt_equipped_weapon"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Weapon: None"
+                                android:text="Wpn: None"
                                 android:textColor="#E2D8B8"
-                                android:textSize="11sp" />
+                                android:textSize="10.5sp" />
 
                             <Button
                                 android:id="@+id/btn_unequip_weapon"
                                 android:layout_width="match_parent"
-                                android:layout_height="26dp"
-                                android:layout_marginTop="3dp"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
                                 android:background="#FF2D3942"
                                 android:text="Unequip"
                                 android:textAllCaps="false"
@@ -129,7 +133,43 @@
                             android:layout_weight="1"
                             android:background="#FF1A232C"
                             android:orientation="vertical"
-                            android:padding="5dp">
+                            android:padding="4dp">
+
+                            <TextView
+                                android:id="@+id/txt_equipped_shield"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Shield: None"
+                                android:textColor="#E2D8B8"
+                                android:textSize="10.5sp" />
+
+                            <Button
+                                android:id="@+id/btn_unequip_shield"
+                                android:layout_width="match_parent"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
+                                android:background="#FF2D3942"
+                                android:text="Unequip"
+                                android:textAllCaps="false"
+                                android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Equipment Row 2: Armor & Helmet -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="#FF1A232C"
+                            android:orientation="vertical"
+                            android:padding="4dp">
 
                             <TextView
                                 android:id="@+id/txt_equipped_armor"
@@ -137,50 +177,13 @@
                                 android:layout_height="wrap_content"
                                 android:text="Armor: None"
                                 android:textColor="#E2D8B8"
-                                android:textSize="11sp" />
+                                android:textSize="10.5sp" />
 
                             <Button
                                 android:id="@+id/btn_unequip_armor"
                                 android:layout_width="match_parent"
-                                android:layout_height="26dp"
-                                android:layout_marginTop="3dp"
-                                android:background="#FF2D3942"
-                                android:text="Unequip"
-                                android:textAllCaps="false"
-                                android:textColor="#D4DCD8"
-                                android:textSize="10sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <!-- Equipment Row 2: Helmet & Accessory -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingTop="5dp"
-                        android:paddingBottom="5dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:background="#FF1A232C"
-                            android:orientation="vertical"
-                            android:padding="5dp">
-
-                            <TextView
-                                android:id="@+id/txt_equipped_helmet"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:text="Helmet: None"
-                                android:textColor="#E2D8B8"
-                                android:textSize="11sp" />
-
-                            <Button
-                                android:id="@+id/btn_unequip_helmet"
-                                android:layout_width="match_parent"
-                                android:layout_height="26dp"
-                                android:layout_marginTop="3dp"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
                                 android:background="#FF2D3942"
                                 android:text="Unequip"
                                 android:textAllCaps="false"
@@ -195,21 +198,87 @@
                             android:layout_weight="1"
                             android:background="#FF1A232C"
                             android:orientation="vertical"
-                            android:padding="5dp">
+                            android:padding="4dp">
+
+                            <TextView
+                                android:id="@+id/txt_equipped_helmet"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Helm: None"
+                                android:textColor="#E2D8B8"
+                                android:textSize="10.5sp" />
+
+                            <Button
+                                android:id="@+id/btn_unequip_helmet"
+                                android:layout_width="match_parent"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
+                                android:background="#FF2D3942"
+                                android:text="Unequip"
+                                android:textAllCaps="false"
+                                android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Equipment Row 3: Boots & Accessory -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="#FF1A232C"
+                            android:orientation="vertical"
+                            android:padding="4dp">
+
+                            <TextView
+                                android:id="@+id/txt_equipped_boots"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Boots: None"
+                                android:textColor="#E2D8B8"
+                                android:textSize="10.5sp" />
+
+                            <Button
+                                android:id="@+id/btn_unequip_boots"
+                                android:layout_width="match_parent"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
+                                android:background="#FF2D3942"
+                                android:text="Unequip"
+                                android:textAllCaps="false"
+                                android:textColor="#D4DCD8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:layout_weight="1"
+                            android:background="#FF1A232C"
+                            android:orientation="vertical"
+                            android:padding="4dp">
 
                             <TextView
                                 android:id="@+id/txt_equipped_accessory"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Accessory: None"
+                                android:text="Acc: None"
                                 android:textColor="#E2D8B8"
-                                android:textSize="11sp" />
+                                android:textSize="10.5sp" />
 
                             <Button
                                 android:id="@+id/btn_unequip_accessory"
                                 android:layout_width="match_parent"
-                                android:layout_height="26dp"
-                                android:layout_marginTop="3dp"
+                                android:layout_height="24dp"
+                                android:layout_marginTop="2dp"
                                 android:background="#FF2D3942"
                                 android:text="Unequip"
                                 android:textAllCaps="false"
@@ -220,11 +289,10 @@
 
                     <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
                         android:background="#FF1A232C"
                         android:orientation="vertical"
-                        android:padding="7dp">
+                        android:padding="6dp">
 
                         <TextView
                             android:id="@+id/txt_selected_item_name"
@@ -232,16 +300,15 @@
                             android:layout_height="wrap_content"
                             android:text="Select an item"
                             android:textColor="#F0DEAA"
-                            android:textSize="13sp"
+                            android:textSize="12.5sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/txt_selected_item_desc"
                             android:layout_width="match_parent"
-                            android:layout_height="0dp"
-                            android:layout_marginTop="3dp"
-                            android:layout_weight="1"
-                            android:text="Tap a slot in the 4x4 grid to inspect, equip, use, or drop."
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Tap a slot in the bag grid to inspect, equip, use, or drop."
                             android:textColor="#AAB6C0"
                             android:textSize="11sp" />
 
@@ -249,6 +316,7 @@
                             android:id="@+id/txt_selected_item_value"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
                             android:text=""
                             android:textColor="#F2CE5C"
                             android:textSize="11sp" />
@@ -263,7 +331,7 @@
                         <Button
                             android:id="@+id/btn_inventory_use"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="30dp"
                             android:layout_weight="1"
                             android:background="#FF407248"
                             android:text="Use / Equip"
@@ -275,7 +343,7 @@
                         <Button
                             android:id="@+id/btn_inventory_drop"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="30dp"
                             android:layout_marginLeft="8dp"
                             android:layout_weight="1"
                             android:background="#FF583234"

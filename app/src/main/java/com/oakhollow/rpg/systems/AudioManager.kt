@@ -12,10 +12,7 @@ import kotlin.math.sin
 
 /**
  * Ultra-lightweight 8-bit procedural SFX + background music synthesizer using AudioTrack.
- *
- * Memory optimizations for 1 GB RAM / Android 8.1 (API 27) devices:
- * - SFX: Unsigned 8-bit PCM (ENCODING_PCM_8BIT) at 8,000 Hz mono (< 8 KB total) on one shared AudioTrack.
- * - Music: Streams a gentle medieval 8-bit loop on-the-fly in 1 KB chunks (~1 KB scratch buffer, zero MP3/OGG bloat).
+ * Memory footprint: < 12 KB total on 1 GB RAM / Android 8.1 devices (zero MP3/OGG decoding).
  */
 class AudioManager(private var settings: GameSettings) {
 
@@ -26,6 +23,10 @@ class AudioManager(private var settings: GameSettings) {
         const val SFX_UI = 3
         const val SFX_QUEST = 4
         const val SFX_LEVEL_UP = 5
+        const val SFX_SPELL = 6
+        const val SFX_DODGE = 7
+        const val SFX_CRAFT = 8
+        const val SFX_THUNDER = 9
 
         private const val SAMPLE_RATE = 8000
         private const val MUSIC_CHUNK_BYTES = 1024
@@ -36,12 +37,16 @@ class AudioManager(private var settings: GameSettings) {
     }
 
     private val buffers: Array<ByteArray> = arrayOf(
-        bakeSquareSweep(520f, 170f, 0.085f),
-        bakeNoisePulse(190f, 85f, 0.10f),
-        bakeArpeggio(floatArrayOf(523f, 659f), 0.065f),
-        bakeSquareSweep(660f, 520f, 0.035f),
-        bakeArpeggio(floatArrayOf(440f, 554f, 659f, 880f), 0.075f),
-        bakeArpeggio(floatArrayOf(392f, 494f, 587f, 784f), 0.080f)
+        bakeSquareSweep(520f, 170f, 0.085f),                          // ATTACK
+        bakeNoisePulse(190f, 85f, 0.10f),                             // HIT
+        bakeArpeggio(floatArrayOf(523f, 659f), 0.065f),               // PICKUP
+        bakeSquareSweep(660f, 520f, 0.035f),                          // UI
+        bakeArpeggio(floatArrayOf(440f, 554f, 659f, 880f), 0.075f),   // QUEST
+        bakeArpeggio(floatArrayOf(392f, 494f, 587f, 784f), 0.080f),   // LEVEL_UP
+        bakeArpeggio(floatArrayOf(587f, 740f, 988f), 0.055f),         // SPELL
+        bakeSquareSweep(260f, 420f, 0.060f),                          // DODGE
+        bakeArpeggio(floatArrayOf(660f, 495f, 784f), 0.055f),         // CRAFT
+        bakeNoisePulse(110f, 48f, 0.22f)                              // THUNDER
     )
 
     private val maxBufferLen: Int = buffers.maxOf { it.size }
@@ -49,7 +54,6 @@ class AudioManager(private var settings: GameSettings) {
     private val pendingSfxId = AtomicInteger(-1)
     private var sfxTrack: AudioTrack? = null
 
-    // Lightweight 16-step Oakhollow ambient motif (frequencies in Hz: D minor pentatonic / Dorian feel)
     private val melodyNotes = floatArrayOf(
         293.66f, 349.23f, 440.00f, 392.00f,
         349.23f, 329.63f, 293.66f, 261.63f,
@@ -113,7 +117,7 @@ class AudioManager(private var settings: GameSettings) {
             track.play()
 
             var sampleIndex = 0L
-            val samplesPerStep = SAMPLE_RATE / 2 // 0.5s per note step (120 BPM half-notes)
+            val samplesPerStep = SAMPLE_RATE / 2
             var melPhase = 0.0
             var bassPhase = 0.0
 
@@ -129,7 +133,6 @@ class AudioManager(private var settings: GameSettings) {
                     melPhase = (melPhase + mFreq / SAMPLE_RATE) % 1.0
                     bassPhase = (bassPhase + bFreq / SAMPLE_RATE) % 1.0
 
-                    // Soft 25% pulse lead + warm triangle bass
                     val pulse = if (melPhase < 0.25) 0.55 else -0.55
                     val tri = (1.0 - 4.0 * abs(bassPhase - 0.5)) * 0.55
 
@@ -140,7 +143,6 @@ class AudioManager(private var settings: GameSettings) {
                 track.write(musicScratch, 0, MUSIC_CHUNK_BYTES)
             }
         } catch (_: Exception) {
-            // Keep game safe on low-end audio hardware interruptions
         } finally {
             if (track != null) {
                 try {

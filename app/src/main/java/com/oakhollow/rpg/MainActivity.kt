@@ -28,6 +28,7 @@ import android.widget.FrameLayout
 import com.oakhollow.rpg.core.GameManager
 import com.oakhollow.rpg.core.GameView
 import com.oakhollow.rpg.graphics.GlEnvironmentSurfaceView
+import com.oakhollow.rpg.ui.GameHUD
 import com.oakhollow.rpg.ui.InventoryOverlayController
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var gameManager: GameManager
     private lateinit var gameView: GameView
     private lateinit var glEnvironmentView: GlEnvironmentSurfaceView
+    private lateinit var gameHudView: GameHUD
     private lateinit var dpadSurfaceView: DpadSurfaceView
     private lateinit var inventoryController: InventoryOverlayController
 
@@ -83,6 +85,18 @@ class MainActivity : Activity() {
         )
 
         val density = resources.displayMetrics.density
+        gameHudView = GameHUD(this).apply {
+            visibility = View.GONE
+        }
+        val initialHudParams = FrameLayout.LayoutParams(
+            (240f * density).toInt(),
+            (82f * density).toInt(),
+            Gravity.TOP or Gravity.START
+        ).apply {
+            setMargins((10f * density).toInt(), (10f * density).toInt(), 0, 0)
+        }
+        rootContainer.addView(gameHudView, initialHudParams)
+
         val baseDpadPx = (146f * density).toInt()
         val marginPx = (12f * density).toInt()
         val dpadParams = FrameLayout.LayoutParams(baseDpadPx, baseDpadPx, Gravity.BOTTOM or Gravity.START).apply {
@@ -96,6 +110,30 @@ class MainActivity : Activity() {
         rootContainer.addView(inventoryOverlayView)
 
         inventoryController = InventoryOverlayController(this, inventoryOverlayView, gameManager)
+        gameManager.hasNativeGameHud = true
+        gameManager.onHudVisibilityChanged = { visible ->
+            runOnUiThread {
+                val targetVis = if (visible) View.VISIBLE else View.GONE
+                if (gameHudView.visibility != targetVis) {
+                    gameHudView.visibility = targetVis
+                }
+            }
+        }
+        gameManager.onHudVitalsChanged = { name, level, gold, hp, maxHp, stamina, maxStamina, mana, maxMana ->
+            gameHudView.syncVitals(name, level, gold, hp, maxHp, stamina, maxStamina, mana, maxMana)
+        }
+        gameManager.onHudBoundsChanged = { left, top, width, height ->
+            runOnUiThread {
+                val lp = gameHudView.layoutParams as FrameLayout.LayoutParams
+                if (lp.width != width || lp.height != height || lp.leftMargin != left || lp.topMargin != top) {
+                    lp.width = width
+                    lp.height = height
+                    lp.leftMargin = left
+                    lp.topMargin = top
+                    gameHudView.layoutParams = lp
+                }
+            }
+        }
         gameManager.onInventoryVisibilityChanged = { visible ->
             runOnUiThread {
                 inventoryController.setVisible(visible)
@@ -121,6 +159,7 @@ class MainActivity : Activity() {
             }
         }
         gameManager.syncDpadOverlay(force = true)
+        gameManager.syncHudOverlay(force = true)
 
         setContentView(rootContainer)
         applyImmersiveMode()
@@ -133,6 +172,7 @@ class MainActivity : Activity() {
         glEnvironmentView.onResume()
         gameView.resumeLoop()
         gameManager.syncDpadOverlay(force = true)
+        gameManager.syncHudOverlay(force = true)
     }
 
     override fun onPause() {
